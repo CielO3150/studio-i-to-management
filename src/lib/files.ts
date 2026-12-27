@@ -1,3 +1,5 @@
+import { AppError } from './supabase'
+
 /** 画像をWebPに縮小する。square を指定すると、中央を正方形に切り抜く。 */
 export async function shrinkImage(file: File, size = 1200, square = false): Promise<Blob> {
   const img = await createImageBitmap(file)
@@ -10,7 +12,7 @@ export async function shrinkImage(file: File, size = 1200, square = false): Prom
   return new Promise((ok, ng) => canvas.toBlob((b) => (b ? ok(b) : ng(new Error('画像を変換できません'))), 'image/webp', 0.82))
 }
 
-export const fmtSize = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`)
+export const fmtSize = (n: number) => (!n ? '0 KB' : n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`)
 
 export function download(name: string, body: string | Blob, type = '') {
   const url = URL.createObjectURL(typeof body === 'string' ? new Blob([body], { type }) : body)
@@ -29,4 +31,8 @@ export function toCsv(rows: (string | number | null)[][]): string {
     return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s
   }
   return '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n'
+}
+
+export async function copyText(text: string) {
+  try { await navigator.clipboard.writeText(text) } catch { throw new AppError('コピーできませんでした。ダウンロードを使ってください。') }
 }

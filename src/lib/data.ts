@@ -2,7 +2,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { supabase, toAppError, rpc } from './supabase'
-import type { Activity, CalendarEvent, FieldRow, Notification, Profile, Project, Proposal, ProposalDetail, Role, Spec, SpecDetail, Task } from './types'
+import type { Activity, Answer, BoardItem, CalendarEvent, FieldRow, Note, Notification, Profile, Project, Proposal, ProposalDetail, Role, Spec, SpecDetail, Survey, Task } from './types'
 
 type Res<T> = { data: T | null; error: { code?: string; message?: string } | null }
 async function must<T>(q: PromiseLike<Res<T>>): Promise<T> {
@@ -26,7 +26,7 @@ const TASK_COLUMNS =
 const EVENT_COLUMNS =
   'id,project_id,field_id,type,title,description,all_day,starts_at,ends_at,version,created_by,event_attendees(profile_id)'
 const SPEC_COLUMNS = 'id,project_id,title,files,version,created_by,updated_by,created_at,updated_at'
-const PROPOSAL_COLUMNS = 'id,project_id,title,status,version,created_by,created_at,updated_at'
+const PROPOSAL_COLUMNS = 'id,project_id,title,status,files,version,created_by,created_at,updated_at'
 const PROJECT_COLUMNS =
   'id,name,summary,genre,platforms,image_path,status,start_date,release_date,version,created_at,updated_at,project_members(profile_id,role)'
 
@@ -39,7 +39,7 @@ export const PROFILE_COLUMNS = 'id,name,title,role,status,avatar_path,version,cr
 const NO_FIELDS: FieldRow[] = []
 /** 担当分野。代表者が設定画面で追加・変更できる。 */
 export function useFields() {
-  const q = useQuery({ queryKey: ['fields'], queryFn: () => must<FieldRow[]>(supabase.from('fields').select('id,name').order('sort_order').order('id')) })
+  const q = useQuery({ queryKey: ['fields'], queryFn: () => must<FieldRow[]>(supabase.from('fields').select('id,name,icon').order('sort_order').order('id')) })
   const fields = q.data ?? NO_FIELDS
   return { fields, loaded: q.isSuccess, fieldName: (id: string | null) => fields.find((f) => f.id === id)?.name ?? '' }
 }
@@ -90,6 +90,29 @@ export const useSpec = (id: string) =>
         .eq('id', id).is('deleted_at', null).order('version_no', { referencedTable: 'spec_versions', ascending: false })
         .maybeSingle() as unknown as PromiseLike<Res<SpecDetail | null>>),
   })
+export const useNotes = (project: string) =>
+  useQuery({
+    queryKey: ['notes', project],
+    queryFn: () => all<Note>((a, b) => supabase.from('project_notes').select('id,project_id,body,version,created_by,updated_by,created_at,updated_at')
+      .eq('project_id', project).is('deleted_at', null).order('created_at', { ascending: false }).order('id').range(a, b)),
+  })
+export const useBoard = (project: string) =>
+  useQuery({
+    queryKey: ['board', project],
+    queryFn: () => all<BoardItem>((a, b) => supabase.from('board_items').select('id,kind,x,y,w,h,body,color,ref_id,from_id,to_id').eq('project_id', project).order('id').range(a, b)),
+  })
+export const useSurveys = (project: string) =>
+  useQuery({
+    queryKey: ['surveys', project],
+    queryFn: () => all<Survey>((a, b) => supabase.from('surveys').select('id,project_id,title,description,questions,closed,version,created_by,updated_by,created_at,updated_at')
+      .eq('project_id', project).is('deleted_at', null).order('created_at', { ascending: false }).order('id').range(a, b)),
+  })
+export const useAnswers = (survey: string) =>
+  useQuery({
+    queryKey: ['answers', survey],
+    queryFn: () => all<Answer>((a, b) => supabase.from('survey_answers').select('question_id,profile_id,checked,note,updated_at')
+      .eq('survey_id', survey).order('profile_id').order('question_id').range(a, b)),
+  })
 export const useNotifications = () =>
   useQuery({
     queryKey: ['notifications'],
@@ -124,7 +147,7 @@ export const useActivity = (f: ActivityFilter, size = PAGE) =>
     getNextPageParam: (last) => (last.length === size ? last[last.length - 1].id : undefined),
   })
 
-export function useImageUrl(path: string | null, bucket: 'project-images' | 'avatars' = 'project-images') {
+export function useImageUrl(path: string | null, bucket: 'project-images' | 'avatars' | 'spec-files' | 'proposal-files' = 'project-images') {
   return useQuery({
     queryKey: ['image', bucket, path], enabled: Boolean(path), staleTime: 50 * 60e3, gcTime: 50 * 60e3,
     queryFn: async () => (await must(supabase.storage.from(bucket).createSignedUrl(path!, 3600))).signedUrl,
@@ -178,6 +201,10 @@ async function apply(qc: QueryClient, signals: Signal[]) {
   bulk('event', 'events', (id) => refreshEvent(qc, id))
   bulk('proposal', 'proposals', (id) => refreshProposal(qc, id))
   bulk('spec', 'specs', (id) => refreshSpec(qc, id))
+  if (kinds.has('note')) jobs.push(qc.invalidateQueries({ queryKey: ['notes'] }))
+  if (kinds.has('board')) jobs.push(qc.invalidateQueries({ queryKey: ['board'] }))
+  if (kinds.has('survey')) jobs.push(qc.invalidateQueries({ queryKey: ['surveys'] }))
+  for (const id of ids('answer')) jobs.push(qc.invalidateQueries({ queryKey: ['answers', id] }))
   if (kinds.has('field')) jobs.push(qc.invalidateQueries({ queryKey: ['fields'] }), qc.invalidateQueries({ queryKey: ['profiles'] }))
   if (kinds.has('project')) jobs.push(qc.invalidateQueries({ queryKey: ['projects'] }), qc.invalidateQueries({ queryKey: ['tasks'] }))
   if (kinds.has('member')) jobs.push(qc.invalidateQueries({ queryKey: ['profiles'] }), qc.invalidateQueries({ queryKey: ['login-ids'] }), qc.invalidateQueries({ queryKey: ['me'] }))

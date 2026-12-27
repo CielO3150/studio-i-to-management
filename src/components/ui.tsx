@@ -107,36 +107,36 @@ export function CheckList({ options, value, onChange, empty = '選択できる�
   )
 }
 
-// 状態の表示。色だけに頼らず、必ず文字とアイコンを添える。
-const TASK_ICON: Record<TaskStatus, [LucideIcon, string]> = {
-  todo: [Circle, 'text-sub'], in_progress: [CircleDot, 'text-accent-ink'], review: [Clock3, 'text-warn'],
-  fixing: [RotateCcw, 'text-danger'], done: [CheckCircle2, 'text-ok'],
+// 状態と重要度の表示。色だけに頼らず、必ず文字を添える。
+type Tone = 'red' | 'amber' | 'blue' | 'green' | 'purple' | 'gray'
+const TONE: Record<Tone, string> = { red: 'tone tone-red', amber: 'tone tone-amber', blue: 'tone tone-blue', green: 'tone tone-green', purple: 'tone tone-purple', gray: 'tone tone-gray' }
+const PRIORITY_TONE: Record<Priority, Tone> = { urgent: 'red', high: 'amber', normal: 'blue', low: 'gray' }
+/** タスクの枠と背景。終わったタスクは目立たせない。 */
+export const taskTone = (t: { priority: Priority; status: TaskStatus }) => TONE[t.status === 'done' ? 'gray' : PRIORITY_TONE[t.priority]]
+const PROJECT_TONE: Record<ProjectStatus, Tone> = {
+  planning: 'purple', preparing: 'blue', developing: 'blue', testing: 'amber', release_prep: 'red', released: 'green', paused: 'gray', cancelled: 'gray',
+}
+export const projectTone = (status: ProjectStatus) => TONE[PROJECT_TONE[status]]
+export const Tag = ({ children, tone = 'gray', icon: Icon, bold }: { children: ReactNode; tone?: Tone; icon?: LucideIcon; bold?: boolean }) => (
+  <span className={cx('inline-flex w-fit shrink-0 items-center gap-1 rounded-sm border px-1.5 text-xs leading-5 whitespace-nowrap text-(--tone)', TONE[tone], bold && 'font-bold')}>{Icon && <Icon size={13} />}{children}</span>
+)
+const TASK_TAG: Record<TaskStatus, [LucideIcon, Tone]> = {
+  todo: [Circle, 'gray'], in_progress: [CircleDot, 'blue'], review: [Clock3, 'amber'], fixing: [RotateCcw, 'red'], done: [CheckCircle2, 'green'],
 }
 export function TaskStatusTag({ status }: { status: TaskStatus }) {
-  const [Icon, color] = TASK_ICON[status]
-  return <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap"><Icon size={14} className={color} />{TASK_STATUS[status]}</span>
+  const [icon, tone] = TASK_TAG[status]
+  return <Tag icon={icon} tone={tone}>{TASK_STATUS[status]}</Tag>
 }
-export function PriorityTag({ priority }: { priority: Priority }) {
-  return (
-    <span className={cx('inline-block rounded-sm border px-1.5 text-xs leading-5 whitespace-nowrap',
-      priority === 'urgent' ? 'border-danger bg-danger text-surface' : priority === 'high' ? 'border-danger/40 text-danger' : 'border-line text-sub')}>
-      {PRIORITY[priority]}
-    </span>
-  )
-}
-export const Tag = ({ children, strong }: { children: ReactNode; strong?: boolean }) => (
-  <span className={cx('inline-block rounded-sm border px-1.5 text-xs leading-5 whitespace-nowrap', strong ? 'border-accent-line bg-accent-soft text-accent-ink' : 'border-line bg-surface text-sub')}>{children}</span>
+export const PriorityTag = ({ priority }: { priority: Priority }) => (
+  <Tag tone={PRIORITY_TONE[priority]} bold={priority === 'urgent' || priority === 'high'}><span className="sr-only">優先度 </span>{PRIORITY[priority]}</Tag>
 )
-export const ProjectStatusTag = ({ status }: { status: ProjectStatus }) => (
-  <Tag strong={!['paused', 'cancelled', 'released'].includes(status)}>{PROJECT_STATUS[status]}</Tag>
-)
-const PROPOSAL_ICON: Record<ProposalStatus, [LucideIcon, string]> = {
-  draft: [Circle, 'text-sub'], submitted: [CircleDot, 'text-accent-ink'], reviewing: [Clock3, 'text-warn'],
-  revision_requested: [RotateCcw, 'text-danger'], approved: [CheckCircle2, 'text-ok'], rejected: [XCircle, 'text-sub'],
+export const ProjectStatusTag = ({ status }: { status: ProjectStatus }) => <Tag tone={PROJECT_TONE[status]} bold={status === 'release_prep'}>{PROJECT_STATUS[status]}</Tag>
+const PROPOSAL_TAG: Record<ProposalStatus, [LucideIcon, Tone]> = {
+  draft: [Circle, 'gray'], submitted: [CircleDot, 'blue'], reviewing: [Clock3, 'amber'], revision_requested: [RotateCcw, 'red'], approved: [CheckCircle2, 'green'], rejected: [XCircle, 'gray'],
 }
 export function ProposalStatusTag({ status }: { status: ProposalStatus }) {
-  const [Icon, color] = PROPOSAL_ICON[status]
-  return <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap"><Icon size={14} className={color} />{PROPOSAL_STATUS[status]}</span>
+  const [icon, tone] = PROPOSAL_TAG[status]
+  return <Tag icon={icon} tone={tone}>{PROPOSAL_STATUS[status]}</Tag>
 }
 
 export function Progress({ done, total, label }: { done: number; total: number; label?: string }) {

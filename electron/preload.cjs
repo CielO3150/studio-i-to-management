@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('studioDesktop', {
   version,
   savePdf: (name) => ipcRenderer.invoke('pdf:save', String(name)),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  openDownloadPage: () => ipcRenderer.invoke('update:page'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   onUpdate: (listener) => {
     const handler = (_event, state) => listener(state)

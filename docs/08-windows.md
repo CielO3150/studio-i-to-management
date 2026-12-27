@@ -11,42 +11,43 @@ Windows 10・11（64ビット）で動きます。中身はWeb版と同じ画面
 
 ## 更新
 
-- 起動時と4時間ごとに、新しいバージョンを自動で確認し、裏側でダウンロードします。
+- 起動時と4時間ごとに、新しいバージョンを自動で確認し、裏側でダウンロードします。確認に失敗したときは、15分ごとにやり直します。
 - 準備ができると画面の上に知らせが出ます。「再起動して更新」を押すか、ソフトを終了すると入れ替わります。
-- 自動更新では、最初に選んだ場所のまま入れ替わります。場所を変えるときは、インストーラーを開き直して選びます。
-- **設定 → アプリ** で、いまのバージョンの確認と、手動での更新確認ができます。
+- **設定 → アプリ** で、いまのバージョンの確認と、手動での更新確認ができます。更新できないときは、理由と、配布ページを開くボタンが出ます。
+- 古いバージョンは、入れ替えるときに削除されます。インストーラーを開き直して別の場所を選んだときも、前の場所にあった I-TO は削除されます。ログイン情報と、共有しているデータは残ります。
+
+Web版は、新しい版が公開されると「再読み込み」の知らせが出ます。
 
 ## 新しい版を配る（管理者向け）
 
 ### 最初に1回だけ行う設定
 
-1. GitHub で公開リポジトリ `studio-management-releases` を作る（README を追加して作成する。空のままだとリリースを作れない）。ここにはインストーラーだけを置く。
-2. GitHub の **Settings → Developer settings → Fine-grained tokens** で鍵を作る。対象は `studio-management-releases` だけ、権限は **Contents: Read and write** だけにする。
-3. `studio-management` の **Settings → Secrets and variables → Actions** に登録する。
+ソースのリポジトリ（非公開）とは別に、インストーラーだけを置く**公開**リポジトリを使います。非公開のままだと、各パソコンのソフトが新しい版を見つけられません。
+
+1. GitHub で公開リポジトリを作る（例: `studio-i-to-management-releases`）。**Add a README** にチェックを入れる。空のままだとリリースを作れない。
+2. GitHub の **Settings → Developer settings → Fine-grained tokens** で鍵を作る。対象は1のリポジトリだけ、権限は **Contents: Read and write** だけにする。
+3. ソースのリポジトリの **Settings → Secrets and variables → Actions** に登録する。
 
    | 種類 | 名前 | 値 |
    | --- | --- | --- |
    | Secret | `RELEASE_TOKEN` | 2で作った鍵 |
-   | Variable | `RELEASE_REPO` | `アカウント名/studio-management-releases` |
+   | Variable | `RELEASE_REPO` | `アカウント名/1のリポジトリ名` |
    | Variable | `VITE_SUPABASE_URL` | Supabase の Project URL |
    | Variable | `VITE_SUPABASE_PUBLISHABLE_KEY` | Publishable key |
 
 鍵には期限があります。期限が切れると公開に失敗するので、作り直して登録し直します。
 
-### 最初の公開（1.0.0）
+### 新しい版を公開する
 
-`package.json` のバージョンは 1.0.0 になっているので、`v1.0.0` のタグを付けて送ります。
+1. 新しいソースの中身を、GitHub Desktop で管理しているフォルダに上書きする。
+2. **Commit to main**、続けて **Push origin** を押す。
 
-- **GitHub Desktop**: 「History」で最新の変更を右クリックし、「Create Tag」で `v1.0.0` と入れて「Push origin」を押す。
-- **コマンド**: `git tag v1.0.0` と `git push origin v1.0.0` を実行する。
+`package.json` のバージョンが上がっていれば、GitHub Actions がWindows上で組み立て、起動を確認してから公開します。タグを付ける必要はありません。15分ほどで、各メンバーのソフトに更新が届くようになります。
 
-### 2回目以降の手順
+自分でソースを変えたときは、`package.json` の `version` を上げてから送ります（例: 1.2.0 → 1.2.1）。同じバージョンのままだと公開されません。
 
-`package.json` のバージョンと同じ番号のタグを付けて送ります。
+### 公開に失敗したとき
 
-- **GitHub Desktop**: 変更をコミットして「Push origin」を押し、「History」でその変更を右クリックして「Create Tag」、もう一度「Push origin」を押す。
-- **コマンド**: `npm version patch` でコミットとタグを作り、`git push --follow-tags` を実行する。
+**Actions** の赤い印を開くと、直す場所が日本語で出ます。直したら **Re-run all jobs** を押します。
 
-GitHub Actions がWindows上で組み立て、起動を確認してから公開します。10分ほどで、各メンバーのソフトに更新が届くようになります。
-
-配布先は変数 `RELEASE_REPO` だけで決まります。すでに配ったソフトは元の場所を見に行くため、公開後の変更は避けてください。
+配布先は変数 `RELEASE_REPO` だけで決まります。すでに配ったソフトは元の場所を見に行くため、公開後に変えたときは、全員が1回だけ新しいインストーラーを入れ直します。

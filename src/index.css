@@ -32,6 +32,7 @@
   --surface: #ffffff; --muted: #f8f9fa; --hover: #eff1f4; --bg: #f5f6f8;
   --ink: #16191f; --sub: #5a6270; --line: #dfe2e7;
   --danger: #a32d2d; --danger-soft: #fbf0f0; --warn: #85560b; --warn-soft: #fdf6e6; --warn-line: #e5c98a; --ok: #2c6448;
+  --red: #b3261e; --amber: #965200; --blue: #2b5f9e; --green: #2c6b45; --purple: #6a4aa0; --gray: #5a6270;
 }
 /* 印刷とPDFは、暗い表示でも白い紙で出す */
 @media not print {
@@ -40,11 +41,12 @@
     --surface: #1e2127; --muted: #24282f; --hover: #2c313a; --bg: #15171b;
     --ink: #e7e9ec; --sub: #a3aab6; --line: #363b45;
     --danger: #f09a94; --danger-soft: #3b2526; --warn: #e6bd6b; --warn-soft: #332b1b; --warn-line: #6b5627; --ok: #86cda5;
+    --red: #f2a09a; --amber: #e8b765; --blue: #9cc0ee; --green: #8fd0a8; --purple: #c3aef0; --gray: #a3aab6;
   }
 }
 
 @layer base {
-  html { -webkit-text-size-adjust: 100%; }
+  html { -webkit-text-size-adjust: 100%; container-type: inline-size; }
   body { @apply bg-bg text-ink text-sm antialiased; line-height: 1.6; }
   button:not(:disabled), select, [role='button'] { cursor: pointer; }
   :focus-visible { outline: 2px solid var(--color-accent-ink); outline-offset: 1px; }
@@ -56,6 +58,14 @@
   min-height: 36px;
 }
 @utility panel { @apply rounded-lg border border-line bg-surface; }
+/* 重要度や状態の色。枠をはっきり、背景を文字が読みやすい薄さで付ける。tone-* と組み合わせて使う */
+@utility tone { border-color: color-mix(in srgb, var(--tone) 45%, var(--surface)); background-color: color-mix(in srgb, var(--tone) 7%, var(--surface)); }
+@utility tone-red { --tone: var(--red); }
+@utility tone-amber { --tone: var(--amber); }
+@utility tone-blue { --tone: var(--blue); }
+@utility tone-green { --tone: var(--green); }
+@utility tone-purple { --tone: var(--purple); }
+@utility tone-gray { --tone: var(--gray); }
 @utility link { @apply text-accent-ink underline-offset-2 hover:underline; }
 
 /* 起動時の表示。index.html に直接書き、最初の描画から見えるようにする */

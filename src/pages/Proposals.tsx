@@ -1,16 +1,18 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Copy, FileDown, Pencil, Plus, Save, Send, Trash2, Undo2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Copy, FileDown, FileUp, Pencil, Plus, Save, Send, Trash2, Undo2 } from 'lucide-react'
+import { useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useDirectory } from '../auth'
+import { FilePanel, FilePicker, removeFiles, uploadFiles } from '../components/files'
 import { LinkText } from '../components/text'
 import { Button, Empty, Field, LoadError, Loading, Modal, Notice, PageHeader, Panel, ProposalStatusTag, SearchBox, Select, useAction, useFeedback } from '../components/ui'
+import { useUnsaved } from '../components/unsaved'
 import { refreshProposal, useProposal, useProposals } from '../lib/data'
 import { dateOf, fmtDate, fmtDateTime } from '../lib/date'
 import { PROPOSAL_SECTIONS, PROPOSAL_STATUS } from '../lib/labels'
 import { useParamState } from '../lib/params'
 import { rpc } from '../lib/supabase'
-import type { Proposal, ProposalContent, ProposalDetail } from '../lib/types'
+import type { Proposal, ProposalContent, ProposalDetail, SpecFile } from '../lib/types'
 
 export function ProposalTable({ rows, empty }: { rows: Proposal[]; empty: string }) {
   const { person, projectName } = useDirectory()
@@ -48,6 +50,7 @@ export function Proposals() {
   return (
     <>
       <PageHeader title="企画書" sub={projectId ? projectById.get(projectId)?.name : wait ? `確認が必要な企画書が${wait}件あります` : undefined}>
+        <Link to={`/proposals/import${projectId ? `?project=${projectId}` : ''}`}><Button icon={FileUp} tabIndex={-1}>Wordから取り込む</Button></Link>
         <Link to={`/proposals/new${projectId ? `?project=${projectId}` : ''}`}><Button variant="primary" icon={Plus} tabIndex={-1}>企画書を作成</Button></Link>
       </PageHeader>
       <div className="mb-4 grid grid-cols-2 gap-2 md:flex">
@@ -88,25 +91,24 @@ function Editor({ doc }: { doc?: ProposalDetail }) {
   const [project, setProject] = useState(doc ? (doc.project_id ?? '') : (params.get('project') ?? ''))
   const [content, setContent] = useState<ProposalContent>(doc?.content ?? {})
   const [dirty, setDirty] = useState(false)
-  const leaving = useRef(false)
+  const [kept, setKept] = useState<SpecFile[]>(doc?.files ?? [])
+  const [added, setAdded] = useState<File[]>([])
+  const leaving = useUnsaved(dirty)
   const touch = <T,>(f: (v: T) => void) => (v: T) => { f(v); setDirty(true) }
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname)
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return
-    void confirm({ title: '保存していない内容があります', body: 'このまま移動すると、入力した内容は失われます。', ok: '破棄して移動', danger: true }).then((ok) => (ok ? blocker.proceed() : blocker.reset()))
-  }, [blocker, confirm])
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    addEventListener('beforeunload', warn)
-    return () => removeEventListener('beforeunload', warn)
-  }, [dirty])
   const save = async (submit: boolean) => {
     if (submit && !(await confirm({ title: '企画書を提出しますか？', body: '提出後は、代表者が確認を終えるまで編集できません。', ok: '保存して提出' }))) return
     let id = base?.id
     const saved = await run(async () => {
-      const r = await rpc<{ id: string; version: number }>('save_proposal', { p_id: base?.id ?? null, p_version: base?.version ?? null, p_data: { title, project_id: project, content } })
+      const uploaded = await uploadFiles('proposal-files', me.id, added)
+      let r: { id: string; version: number }
+      try {
+        r = await rpc('save_proposal', { p_id: base?.id ?? null, p_version: base?.version ?? null, p_data: { title, project_id: project, content, files: [...kept, ...uploaded] } })
+      } catch (e) {
+        await removeFiles('proposal-files', uploaded)
+        throw e
+      }
       id = r.id
+      await removeFiles('proposal-files', (base?.files ?? []).filter((f) => !kept.some((k) => k.path === f.path)))
       leaving.current = true
       if (submit) await rpc('submit_proposal', { p_id: r.id, p_version: r.version, p_submit: true })
     }, submit ? '企画書を提出しました。' : '企画書を保存しました。')
@@ -132,6 +134,7 @@ function Editor({ doc }: { doc?: ProposalDetail }) {
             <textarea className={`input field-sizing-content ${s.key === 'details' ? 'min-h-48' : 'min-h-24'}`} value={content[s.key] ?? ''} onChange={(e) => touch(setContent)({ ...content, [s.key]: e.target.value })} />
           </Field>
         ))}
+        <FilePicker kept={kept} added={added} onChange={(k, a) => { setKept(k); setAdded(a); setDirty(true) }} />
       </div>
     </form>
   )
@@ -206,6 +209,7 @@ export function ProposalPage() {
               </div>
             </Panel>
           )}
+          <FilePanel bucket="proposal-files" files={p.files} />
           <Panel title="確認の記録" flush>
             {!p.proposal_reviews.length ? <Empty>確認の記録はまだありません。</Empty> : <ul className="divide-y divide-line">{p.proposal_reviews.map((r) => (
               <li key={r.id} className="px-4 py-2.5"><div className="flex justify-between gap-2"><ProposalStatusTag status={r.action} /><span className="text-xs text-sub tabular-nums">{fmtDateTime(r.created_at)}</span></div>

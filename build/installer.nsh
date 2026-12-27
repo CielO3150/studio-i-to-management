@@ -56,3 +56,43 @@
     Abort
   FunctionEnd
 !macroend
+
+; 古いバージョンの削除 ------------------------------------------------------
+; 通常は、前のバージョンのアンインストーラーが先に自動で動く。
+; それが壊れている、または登録のない古いコピーが残っている場合も、下の処理で取り除く。
+; データはオンラインにあり、ログイン状態や表示の設定は別の場所にあるため、どちらも消えない。
+!macro customInit
+  Var /GLOBAL itoOldDir
+  ReadRegStr $itoOldDir HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+!macroend
+
+; 前のアンインストーラーが動かなくても止めずに続け、あとで古いフォルダを消す
+!macro customUnInstallCheck
+  ClearErrors
+!macroend
+
+; I-TO が入っている、今回とは別のフォルダだけを消す
+!macro itoRemoveOld DIR
+  StrCpy $R1 "${DIR}"
+  ${if} $R1 != ""
+  ${andIf} $R1 != $INSTDIR
+  ${andIf} ${FileExists} "$R1\studio-management.exe"
+  ${andIf} ${FileExists} "$R1\resources\app.asar"
+    ; 今回の保存先が古いフォルダの中にあるときは消さない
+    StrLen $R2 "$R1\"
+    StrCpy $R3 "$INSTDIR" $R2
+    ${if} $R3 != "$R1\"
+      RMDir /r "$R1"
+    ${endif}
+  ${endif}
+!macroend
+
+!macro customInstall
+  !insertmacro itoRemoveOld "$itoOldDir"
+  !insertmacro itoRemoveOld "$LocalAppData\Programs\studio-management"
+  !insertmacro itoRemoveOld "$LocalAppData\Programs\I-TO Software"
+  ; 1.0.0 の名前のショートカット
+  Delete "$DESKTOP\スタジオ業務管理.lnk"
+  Delete "$SMPROGRAMS\スタジオ業務管理.lnk"
+  ClearErrors
+!macroend

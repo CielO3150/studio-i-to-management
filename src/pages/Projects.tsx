@@ -7,7 +7,7 @@ import { ActivityList } from '../components/activity'
 import { CalendarView } from '../components/calendar'
 import { LinkText } from '../components/text'
 import { Gantt, isOverdue, TaskBoard, TaskForm, TaskRows } from '../components/tasks'
-import { Avatar, Button, CheckList, cx, Empty, Field, LoadError, Loading, Modal, PageHeader, Panel, Progress, ProjectStatusTag, Select, useAction, useFeedback } from '../components/ui'
+import { Avatar, Button, CheckList, cx, Empty, Field, LoadError, Loading, Modal, PageHeader, Panel, Progress, ProjectStatusTag, projectTone, Select, useAction, useFeedback } from '../components/ui'
 import { useEvents, useFields, useImageUrl, useProfiles, useProjects, useProposals, useSpecs, useTasks } from '../lib/data'
 import { addDays, dateOf, fmtDate, fmtDateTime, fmtShort, timeOf, today } from '../lib/date'
 import { PROJECT_STATUS } from '../lib/labels'
@@ -50,7 +50,7 @@ export function Projects() {
           const list = tasks.filter((t) => t.project_id === p.id)
           const leads = p.project_members.filter((m) => m.role === 'lead').map((m) => person(m.profile_id))
           return (
-            <li key={p.id} className="panel overflow-hidden transition-colors hover:border-accent-ink">
+            <li key={p.id} className={cx('overflow-hidden rounded-lg border transition-colors hover:border-accent-ink', projectTone(p.status))}>
               <Link to={`/projects/${p.id}`} className="flex h-full flex-col">
                 <Cover project={p} className="aspect-[16/7] border-b border-line" />
                 <div className="flex flex-1 flex-col p-4">

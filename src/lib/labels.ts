@@ -39,7 +39,7 @@ const DATA_LABEL: Record<string, string> = {
   members: '参加メンバー', event_type: '種類', all_day: '終日', starts_at: '開始', ends_at: '終了', attendees: '参加者',
   proposal_status: 'ステータス', comment: 'コメント', project: 'プロジェクト', member_title: '役職・役割', role: '権限',
   account_status: 'アカウント状態', login_id: 'ログインID', fields: '担当分野', projects: '参加プロジェクト',
-  backup_exported_at: 'バックアップの作成日時', spec_body: '本文', files: '添付ファイル',
+  backup_exported_at: 'バックアップの作成日時', spec_body: '本文', note_body: '内容', files: '添付ファイル',
   ...Object.fromEntries(PROPOSAL_SECTIONS.map((s) => [s.key, s.label])),
 }
 const VALUE_LABEL: Record<string, Record<string, string>> = {
@@ -57,7 +57,7 @@ export function dataValue(key: string, v: unknown): string {
   return VALUE_LABEL[key]?.[s] ?? s
 }
 export const ENTITY: Record<string, string> = {
-  task: 'タスク', proposal: '企画書', project: 'プロジェクト', member: 'メンバー', event: '予定', spec: '仕様書', field: '担当分野', system: 'システム',
+  task: 'タスク', proposal: '企画書', project: 'プロジェクト', member: 'メンバー', event: '予定', spec: '仕様書', field: '担当分野', note: 'メモ', board: 'ボード', survey: 'アンケート', system: 'システム',
 }
 export const ACTION: Record<string, string> = {
   created: '作成', updated: '編集', deleted: '削除', restored: '復元', purged: '完全削除', status_changed: 'ステータス変更',
@@ -65,4 +65,4 @@ export const ACTION: Record<string, string> = {
   password_reset: 'パスワード再発行', exported: 'データ出力', imported: 'データ復元',
 }
 export const actionLabel = (type: string, action: string) =>
-  ['member', 'field'].includes(type) && action === 'created' ? '追加' : (ACTION[action] ?? action)
+  ['member', 'field', 'note'].includes(type) && action === 'created' ? '追加' : (ACTION[action] ?? action)

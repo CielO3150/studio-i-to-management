@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Copy, KeyRound, Pencil, Plus, RefreshCw, Tags, UserX } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
+import { fieldIcon } from '../lib/fieldIcons'
 import { useDirectory } from '../auth'
 import { ActivityList } from '../components/activity'
 import { TaskRows } from '../components/tasks'
@@ -50,10 +51,10 @@ export function Members() {
                 <tr key={p.id} className="hover:bg-muted max-md:block max-md:space-y-1 max-md:px-4 max-md:py-3 md:[&>td]:px-4 md:[&>td]:py-2.5">
                   <td className="max-md:block"><div className="flex items-center gap-3"><Avatar profile={p} size={34} /><div className="min-w-0"><Link to={`/members/${p.id}`} className="font-medium hover:underline">{p.name}</Link>{p.title && <div className="text-xs text-sub">{p.title}</div>}</div></div></td>
                   {me.admin && <td className="text-xs max-md:block"><span className="text-sub md:hidden">ログインID: </span>{logins?.get(p.id)}</td>}
-                  <td className="max-md:block"><div className="flex flex-wrap gap-1">{p.member_fields.map((f) => <Tag key={f.field_id}>{fieldName(f.field_id)}</Tag>)}</div></td>
+                  <td className="max-md:block"><div className="flex flex-wrap gap-1">{p.member_fields.map((f) => <Tag key={f.field_id} icon={fieldIcon(fields.find((x) => x.id === f.field_id)?.icon)}>{fieldName(f.field_id)}</Tag>)}</div></td>
                   <td className="max-w-72 text-xs max-md:block">{joined.map((x) => x.name).join('、') || <span className="text-sub">参加プロジェクトなし</span>}</td>
                   <td className="text-xs whitespace-nowrap max-md:mr-3 max-md:inline-block">{ROLES[p.role]}</td>
-                  <td className="text-xs whitespace-nowrap max-md:inline-block"><Tag strong={p.status === 'active'}>{ACCOUNT_STATUS[p.status]}</Tag></td>
+                  <td className="text-xs whitespace-nowrap max-md:inline-block"><Tag tone={p.status === 'active' ? 'green' : 'gray'}>{ACCOUNT_STATUS[p.status]}</Tag></td>
                 </tr>
               )
             })}
@@ -120,7 +121,7 @@ function MemberForm({ member: p, login: current = '', onClose }: { member?: Prof
 
 export function MemberPage() {
   const { memberId } = useParams()
-  const { me, profiles, projects, fieldName } = useDirectory()
+  const { me, profiles, projects, fields, fieldName } = useDirectory()
   const q = useProfiles()
   const qc = useQueryClient()
   const nav = useNavigate()
@@ -159,7 +160,7 @@ export function MemberPage() {
             <dl className="grid grid-cols-[6.5rem_1fr] gap-y-2">
               {login && <><dt className="text-sub">ログインID</dt><dd className="break-all">{login}</dd></>}
               <dt className="text-sub">権限</dt><dd>{ROLES[p.role]}</dd><dt className="text-sub">状態</dt><dd>{ACCOUNT_STATUS[p.status]}</dd>
-              <dt className="text-sub">担当分野</dt><dd className="flex flex-wrap gap-1">{p.member_fields.map((f) => <Tag key={f.field_id}>{fieldName(f.field_id)}</Tag>)}</dd>
+              <dt className="text-sub">担当分野</dt><dd className="flex flex-wrap gap-1">{p.member_fields.map((f) => <Tag key={f.field_id} icon={fieldIcon(fields.find((x) => x.id === f.field_id)?.icon)}>{fieldName(f.field_id)}</Tag>)}</dd>
               <dt className="text-sub">登録日</dt><dd className="tabular-nums">{fmtDate(dateOf(p.created_at))}</dd>
             </dl>
           </Panel>

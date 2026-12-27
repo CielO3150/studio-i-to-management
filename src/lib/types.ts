@@ -19,7 +19,7 @@ export interface Profile {
   created_at: string
   member_fields: { field_id: string }[]
 }
-export interface FieldRow { id: string; name: string }
+export interface FieldRow { id: string; name: string; icon: string | null }
 export interface Project {
   id: string
   name: string
@@ -71,6 +71,7 @@ export interface Proposal {
   project_id: string | null
   title: string
   status: ProposalStatus
+  files: SpecFile[]
   version: number
   created_by: string | null
   created_at: string
@@ -98,6 +99,46 @@ export interface SpecDetail extends Spec {
   body: string
   spec_versions: { id: string; version_no: number; title: string; body: string; edited_by: string | null; created_at: string }[]
 }
+export interface Note {
+  id: string
+  project_id: string
+  body: string
+  version: number
+  created_by: string | null
+  updated_by: string | null
+  created_at: string
+  updated_at: string
+}
+export type BoardKind = 'text' | 'frame' | 'proposal' | 'spec' | 'line'
+export type BoardColor = 'plain' | 'yellow' | 'blue' | 'green' | 'red' | 'purple'
+export interface BoardItem {
+  id: string
+  kind: BoardKind
+  x: number
+  y: number
+  w: number
+  h: number
+  body: string
+  color: BoardColor
+  ref_id: string | null
+  from_id: string | null
+  to_id: string | null
+}
+export interface Question { id: string; section: string; text: string }
+export interface Survey {
+  id: string
+  project_id: string
+  title: string
+  description: string
+  questions: Question[]
+  closed: boolean
+  version: number
+  created_by: string | null
+  updated_by: string | null
+  created_at: string
+  updated_at: string
+}
+export interface Answer { question_id: string; profile_id: string; checked: boolean; note: string; updated_at: string }
 export interface Notification {
   id: string
   type: string
@@ -116,7 +157,7 @@ export interface Activity {
   actor_name: string
   project_id: string | null
   project_name: string | null
-  entity_type: 'task' | 'proposal' | 'project' | 'member' | 'event' | 'spec' | 'field' | 'system'
+  entity_type: 'task' | 'proposal' | 'project' | 'member' | 'event' | 'spec' | 'field' | 'note' | 'board' | 'survey' | 'system'
   entity_id: string | null
   entity_label: string
   action: string

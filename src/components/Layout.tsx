@@ -1,13 +1,16 @@
 import {
-  Bell, BookOpen, Calendar, ChevronLeft, ClipboardList, FileText, FolderKanban, GitBranch, History, Home, LayoutDashboard, Lightbulb,
-  LogOut, Megaphone, Menu, Music, Palette, Scissors, Settings, Users, WifiOff, X, type LucideIcon,
+  Bell, BookOpen, Calendar, ChevronLeft, ClipboardCheck, ClipboardList, FileText, FolderKanban, GitBranch, History, Home, LayoutDashboard,
+  LogOut, Menu, Settings, StickyNote, Users, WifiOff, Workflow, X, type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router'
 import { useDirectory, useMe } from '../auth'
 import { useDueCheck, useFields, useNotifications, useProjects, useRealtime } from '../lib/data'
+import { fieldIcon } from '../lib/fieldIcons'
 import { supabase } from '../lib/supabase'
-import { Avatar, Button, cx, IconButton } from './ui'
+import { PaneLayout } from './pane'
+import { UpdateBar } from './update'
+import { Avatar, cx, IconButton } from './ui'
 
 const MAIN: [string, LucideIcon, string][] = [
   ['/', Home, 'ホーム'], ['/projects', FolderKanban, 'プロジェクト'], ['/tasks', ClipboardList, 'タスク'],
@@ -15,9 +18,7 @@ const MAIN: [string, LucideIcon, string][] = [
   ['/activity', History, '活動履歴'], ['/notifications', Bell, '通知'], ['/settings', Settings, '設定'],
 ]
 
-// 最初からある分野の絵柄。追加した分野は名前の1文字目を表示する。
-const FIELD_ICON: Record<string, LucideIcon> = { planning: Lightbulb, sound: Music, design: Palette, pr: Megaphone, editing: Scissors }
-
+// 絵柄を選んでいない担当分野は、名前の1文字目を表示する
 function Item({ to, icon: Icon, label, count, end }: { to: string; icon?: LucideIcon; label: string; count?: number; end?: boolean }) {
   return (
     <NavLink to={to} end={end}
@@ -51,12 +52,15 @@ function SideNav({ unread, open }: { unread: number; open: boolean }) {
             <div className="mx-2 my-1 shrink-0 border-t border-on-accent/15" />
             <Item to={base} end icon={LayoutDashboard} label="概要" />
             <div className={cx('shrink-0 pt-1 text-[11px] leading-5 text-on-accent/75', open ? 'pl-[15px]' : 'text-center')}>ToDo</div>
-            {fields.map((f) => <Item key={f.id} to={`${base}/todo/${f.id}`} icon={FIELD_ICON[f.id]} label={f.name} />)}
+            {fields.map((f) => <Item key={f.id} to={`${base}/todo/${f.id}`} icon={fieldIcon(f.icon)} label={f.name} />)}
             <div className="mx-2 my-1 shrink-0 border-t border-on-accent/15" />
             <Item to={`${base}/dependencies`} icon={GitBranch} label="依存関係" />
             <Item to={`${base}/calendar`} icon={Calendar} label="カレンダー" />
             <Item to={`${base}/specs`} icon={BookOpen} label="仕様書" />
             <Item to={`${base}/proposals`} icon={FileText} label="企画書" />
+            <Item to={`${base}/notes`} icon={StickyNote} label="メモ" />
+            <Item to={`${base}/board`} icon={Workflow} label="ホワイトボード" />
+            <Item to={`${base}/surveys`} icon={ClipboardCheck} label="アンケート" />
             <Item to={`${base}/activity`} icon={History} label="活動履歴" />
             <div className="mx-2 my-1 shrink-0 border-t border-on-accent/15" />
             <Item to="/notifications" icon={Bell} label="通知" count={unread} />
@@ -69,7 +73,7 @@ function SideNav({ unread, open }: { unread: number; open: boolean }) {
             <Avatar profile={me.profile} size={36} className="border-2 border-on-accent/70" />
             <span data-label className="min-w-0 pl-2.5"><span className="block truncate text-sm leading-5 font-medium">{me.name}</span>{role && <span className="block truncate text-xs text-on-accent/75">{role}</span>}</span>
           </Link>
-          <IconButton icon={LogOut} label="ログアウト" className={cx('mr-1 text-on-accent! hover:bg-on-accent/12!', !open && 'hidden')} onClick={() => void supabase.auth.signOut({ scope: 'local' })} />
+          {open && <IconButton icon={LogOut} label="ログアウト" className="mr-1 text-on-accent! hover:bg-on-accent/12!" onClick={() => void supabase.auth.signOut({ scope: 'local' })} />}
         </div>
       </div>
     </div>
@@ -100,18 +104,6 @@ function Rail({ unread }: { unread: number }) {
   )
 }
 
-function UpdateBar() {
-  const [u, setU] = useState<UpdateState>({ state: 'idle' })
-  useEffect(() => window.studioDesktop?.onUpdate(setU), [])
-  if (u.state !== 'ready') return null
-  return (
-    <div role="status" className="no-print flex flex-wrap items-center justify-center gap-3 bg-accent-soft px-4 py-2 text-sm">
-      新しいバージョン {u.version} の準備ができました。
-      <Button small variant="primary" onClick={() => void window.studioDesktop!.installUpdate()}>再起動して更新</Button>
-    </div>
-  )
-}
-
 export function Layout() {
   const me = useMe()
   const loc = useLocation()
@@ -137,7 +129,7 @@ export function Layout() {
     : [['/', Home, 'ホーム'], ['/projects', FolderKanban, 'プロジェクト'], ['/tasks', ClipboardList, 'タスク'], ['/calendar', Calendar, 'カレンダー']]
   const tab = 'flex min-w-0 flex-1 flex-col items-center gap-0.5 py-2 text-[11px]'
   return (
-    <div className="min-h-dvh lg:pl-16 print:pl-0">
+    <PaneLayout>{(pad) => <div style={{ '--pad': `${pad}px` } as CSSProperties} className="min-h-dvh pr-(--pad) lg:pl-16 print:p-0">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-surface focus:p-2">本文へ移動</a>
       <Rail unread={unread} />
       {menu && (
@@ -154,7 +146,7 @@ export function Layout() {
           <WifiOff size={14} />ほかのメンバーの変更を受信できていません。再接続しています。
         </div>
       )}
-      <main id="main" className="mx-auto max-w-[1400px] px-4 pt-5 pb-28 md:px-7 lg:pt-7 lg:pb-12 print:p-0"><Outlet /></main>
+      <main id="main" className="@container"><div className="mx-auto max-w-[1400px] px-4 pt-5 pb-28 md:px-7 lg:pt-7 lg:pb-12 print:p-0"><Outlet /></div></main>
       <nav aria-label="下部メニュー" className="no-print fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
         {tabs.map(([to, Icon, label]) => (
           <NavLink key={to} to={to} end={to === '/' || label === '概要' || to === '/projects'}
@@ -167,7 +159,7 @@ export function Layout() {
           {unread > 0 && <span className="absolute top-1 left-1/2 ml-2 rounded-sm bg-danger px-1 text-[10px] leading-4 font-bold text-surface">{unread > 99 ? '99+' : unread}</span>}
         </button>
       </nav>
-    </div>
+    </div>}</PaneLayout>
   )
 }
 

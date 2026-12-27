@@ -9,7 +9,7 @@ import { PRIORITY, PRIORITY_ORDER, TASK_STATUS } from '../lib/labels'
 import { useParamState } from '../lib/params'
 import { AppError, rpc } from '../lib/supabase'
 import type { Task, TaskStatus } from '../lib/types'
-import { Button, CheckList, cx, Empty, Field, LoadError, Loading, Modal, Notice, PriorityTag, SearchBox, Select, Tabs, TaskStatusTag, useAction, useFeedback } from './ui'
+import { Button, CheckList, cx, Empty, Field, LoadError, Loading, Modal, Notice, PriorityTag, SearchBox, Select, Tabs, TaskStatusTag, taskTone, useAction, useFeedback } from './ui'
 
 export const isOverdue = (t: Task) => Boolean(t.due_date && t.status !== 'done' && t.due_date < today())
 export const blockersOf = (t: Task, tasks: Task[]) =>
@@ -72,17 +72,18 @@ export function TaskRows({ tasks, showProject, empty }: { tasks: Task[]; showPro
   const { projectName, person, fieldName } = useDirectory()
   if (!tasks.length) return <Empty>{empty}</Empty>
   return (
-    <ul className="divide-y divide-line">
+    <ul className="space-y-1.5 p-2">
       {tasks.map((t) => (
-        <li key={t.id}>
-          <Link to={`/tasks/${t.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 hover:bg-muted">
+        <li key={t.id} data-priority={t.priority} className={cx('rounded-md border', taskTone(t))}>
+          <Link to={`/tasks/${t.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 [&:hover_[data-title]]:underline">
             <span className="min-w-0 flex-1 basis-52">
-              <span className="block truncate font-medium">{t.title}</span>
+              <span data-title className="block truncate font-medium">{t.title}</span>
               <span className="block truncate text-xs text-sub">
                 {[showProject && projectName(t.project_id), fieldName(t.field_id), t.assignees.map((a) => person(a.profile_id)).join('、') || '担当者なし'].filter(Boolean).join(' / ')}
               </span>
             </span>
             <DueDate task={t} />
+            <PriorityTag priority={t.priority} />
             <TaskStatusTag status={t.status} />
           </Link>
         </li>
@@ -249,7 +250,7 @@ function Table({ tasks, showProject }: { tasks: Task[]; showProject: boolean }) 
         </tr></thead>
         <tbody className="divide-y divide-line">
           {tasks.map((t) => (
-            <tr key={t.id} className="hover:bg-muted">
+            <tr key={t.id} className={taskTone(t)}>
               <td className="max-w-80 px-3 py-2"><Link to={`/tasks/${t.id}`} className="font-medium hover:underline">{t.title}</Link><Waiting task={t} all={all} /></td>
               {showProject && <td className="max-w-48 truncate px-3 py-2 text-xs">{projectName(t.project_id)}</td>}
               <td className="px-3 py-2 text-xs whitespace-nowrap">{fieldName(t.field_id)}</td>
@@ -302,7 +303,7 @@ function Kanban({ tasks, showProject, onCreate }: { tasks: Task[]; showProject: 
                 return (
                   <li key={t.id} draggable={can} data-task={t.id}
                     onDragStart={(e) => { e.dataTransfer.setData('text/plain', t.id); e.dataTransfer.effectAllowed = 'move'; setDrag(t.id) }} onDragEnd={() => { setDrag(null); setOver(null) }}
-                    className={cx('panel p-3', can && 'md:cursor-grab', drag === t.id && 'opacity-50')}>
+                    className={cx('rounded-lg border p-3', taskTone(t), can && 'md:cursor-grab', drag === t.id && 'opacity-50')}>
                     <div className="flex items-start gap-1">
                       <Link to={`/tasks/${t.id}`} draggable={false} className="min-w-0 flex-1 font-medium break-words hover:underline">{t.title}</Link>
                       {can && <GripVertical size={15} className="mt-1 hidden shrink-0 text-sub md:block" aria-hidden />}

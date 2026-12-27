@@ -1,13 +1,13 @@
 {
   "name": "studio-management",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "インディーゲーム開発スタジオ向け業務管理システム",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test:backend": "vitest run tests/backend.test.ts",
-    "test:e2e": "vitest run tests/e2e.test.ts",
+    "test:e2e": "vitest run tests/e2e.test.ts tests/tools.test.ts",
     "desktop": "npm run build && electron .",
     "desktop:build": "npm run build && electron-builder --win --publish never"
   },
@@ -21,6 +21,7 @@
     "@vitejs/plugin-react": "^6.4.0",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
+    "fflate": "^0.8.4",
     "lucide-react": "^1.96.0",
     "playwright-core": "^1.66.1",
     "react": "^19.3.1",

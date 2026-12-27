@@ -1,20 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Download, FileDown, Paperclip, Pencil, Plus, Save, Trash2, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { Link, useBlocker, useNavigate, useParams } from 'react-router'
+import { FileDown, Paperclip, Pencil, Plus, Save, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
 import { useDirectory } from '../auth'
+import { FilePanel, FilePicker, removeFiles, uploadFiles } from '../components/files'
 import { DocText } from '../components/text'
-import { Button, Empty, Field, IconButton, LoadError, Loading, Modal, Notice, PageHeader, Panel, SearchBox, useAction, useFeedback } from '../components/ui'
+import { Button, Empty, Field, LoadError, Loading, Modal, Notice, PageHeader, Panel, SearchBox, useAction, useFeedback } from '../components/ui'
+import { useUnsaved } from '../components/unsaved'
 import { refreshSpec, useSpec, useSpecs } from '../lib/data'
 import { fmtDateTime } from '../lib/date'
-import { download, fmtSize } from '../lib/files'
 import { useParamState } from '../lib/params'
-import { AppError, rpc, supabase } from '../lib/supabase'
+import { rpc } from '../lib/supabase'
 import type { Spec, SpecDetail, SpecFile } from '../lib/types'
-
-const MAX_FILES = 10
-const MAX_SIZE = 20 * 1048576
-const store = () => supabase.storage.from('spec-files')
 
 export function SpecTable({ rows, empty }: { rows: Spec[]; empty: string }) {
   const { person } = useDirectory()
@@ -69,7 +66,6 @@ function Editor({ projectId, doc }: { projectId: string; doc?: SpecDetail }) {
   const { projectName } = useDirectory()
   const qc = useQueryClient()
   const nav = useNavigate()
-  const { confirm, fail } = useFeedback()
   const [run, busy] = useAction()
   // 編集を始めた時点の版を覚えておき、途中でほかの人が保存した場合は上書きせずに知らせる
   const [base] = useState(doc)
@@ -78,57 +74,24 @@ function Editor({ projectId, doc }: { projectId: string; doc?: SpecDetail }) {
   const [kept, setKept] = useState<SpecFile[]>(doc?.files ?? [])
   const [added, setAdded] = useState<File[]>([])
   const [dirty, setDirty] = useState(false)
-  const leaving = useRef(false)
-  const picker = useRef<HTMLInputElement>(null)
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname)
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return
-    void confirm({ title: '保存していない内容があります', body: 'このまま移動すると、入力した内容は失われます。', ok: '破棄して移動', danger: true }).then((ok) => (ok ? blocker.proceed() : blocker.reset()))
-  }, [blocker, confirm])
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    addEventListener('beforeunload', warn)
-    return () => removeEventListener('beforeunload', warn)
-  }, [dirty])
-  const pick = (list: File[]) => {
-    const big = list.find((f) => f.size > MAX_SIZE)
-    if (big) return fail(new AppError(`「${big.name}」は20 MBを超えているため添付できません。`, 422))
-    if (kept.length + added.length + list.length > MAX_FILES) return fail(new AppError(`添付は${MAX_FILES}個までです。`, 422))
-    setAdded([...added, ...list])
-    setDirty(true)
-  }
+  const leaving = useUnsaved(dirty)
   const save = async () => {
     let id = base?.id
-    const uploaded: string[] = []
     const ok = await run(async () => {
+      const uploaded = await uploadFiles('spec-files', projectId, added)
       try {
-        const files = [...kept]
-        for (const f of added) {
-          const ext = /\.([A-Za-z0-9]{1,8})$/.exec(f.name)?.[1].toLowerCase() ?? 'bin'
-          const path = `${projectId}/${crypto.randomUUID()}.${ext}`
-          const { error } = await store().upload(path, f, { contentType: f.type || 'application/octet-stream' })
-          if (error) throw new AppError(`「${f.name}」を保存できませんでした。通信を確認して、もう一度お試しください。`)
-          uploaded.push(path)
-          files.push({ path, name: f.name, size: f.size })
-        }
-        id = (await rpc<{ id: string }>('save_spec', { p_id: base?.id ?? null, p_version: base?.version ?? null, p_data: { project_id: projectId, title, body, files } })).id
+        id = (await rpc<{ id: string }>('save_spec', { p_id: base?.id ?? null, p_version: base?.version ?? null, p_data: { project_id: projectId, title, body, files: [...kept, ...uploaded] } })).id
       } catch (e) {
-        if (uploaded.length) await store().remove(uploaded)
+        await removeFiles('spec-files', uploaded)
         throw e
       }
-      const gone = (base?.files ?? []).filter((f) => !kept.some((k) => k.path === f.path)).map((f) => f.path)
-      if (gone.length) await store().remove(gone)
+      await removeFiles('spec-files', (base?.files ?? []).filter((f) => !kept.some((k) => k.path === f.path)))
     }, base ? '仕様書を保存しました。' : '仕様書を追加しました。')
     if (!ok) return
     leaving.current = true
     await refreshSpec(qc, id!)
     void nav(`/projects/${projectId}/specs/${id}`, { replace: true })
   }
-  const row = (key: string, name: string, size: number, drop: () => void) => (
-    <li key={key} className="flex items-center gap-2 py-1 pr-1 pl-3"><Paperclip size={15} className="shrink-0 text-sub" /><span className="min-w-0 flex-1 break-all">{name}</span><span className="shrink-0 text-xs text-sub tabular-nums">{fmtSize(size)}</span>
-      <IconButton icon={X} label={`${name}を外す`} onClick={() => { drop(); setDirty(true) }} /></li>
-  )
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save() }}>
       <PageHeader title={base ? '仕様書を編集' : '仕様書を追加'} sub={projectName(projectId)}>
@@ -138,19 +101,10 @@ function Editor({ projectId, doc }: { projectId: string; doc?: SpecDetail }) {
       {base && doc && doc.version !== base.version && <div className="mb-4"><Notice>編集中に、ほかのメンバーがこの仕様書を更新しました。入力した内容を控えてから、画面を読み込み直してください。</Notice></div>}
       <div className="panel mx-auto max-w-4xl space-y-6 p-5 md:p-8">
         <Field label="仕様書の名前" required><input className="input" required maxLength={200} autoFocus={!base} value={title} onChange={(e) => { setTitle(e.target.value); setDirty(true) }} /></Field>
-        <Field label="本文" hint="行の先頭に「# 」を付けると見出し、「- 」を付けると箇条書きになります">
+        <Field label="本文" hint="行の先頭に「# 」を付けると見出し、「- 」を付けると箇条書き、「| 階層 | 内容 |」のように区切ると表になります">
           <textarea className="input field-sizing-content min-h-96 leading-7!" maxLength={200000} value={body} onChange={(e) => { setBody(e.target.value); setDirty(true) }} />
         </Field>
-        <div>
-          <div className="mb-1 text-xs font-medium text-sub">添付ファイル</div>
-          {kept.length + added.length > 0 && <ul className="mb-2 divide-y divide-line rounded-md border border-line">
-            {kept.map((f) => row(f.path, f.name, f.size, () => setKept(kept.filter((x) => x !== f))))}
-            {added.map((f, i) => row(`new-${i}-${f.name}`, f.name, f.size, () => setAdded(added.filter((x) => x !== f))))}
-          </ul>}
-          <input ref={picker} type="file" multiple hidden aria-label="添付ファイル" onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ''; if (list.length) pick(list) }} />
-          <Button icon={Paperclip} onClick={() => picker.current?.click()}>ファイルを追加</Button>
-          <p className="mt-1.5 text-xs text-sub">PDF、Word、Excel、画像など。1つ20 MB、10個まで。</p>
-        </div>
+        <FilePicker kept={kept} added={added} onChange={(k, a) => { setKept(k); setAdded(a); setDirty(true) }} />
       </div>
     </form>
   )
@@ -173,11 +127,6 @@ export function SpecPage() {
     if (!(await confirm({ title: '仕様書を削除しますか？', body: `「${s.title}」を削除します。代表者がゴミ箱から復元できます。`, ok: '削除', danger: true }))) return
     if (await run(() => rpc('delete_spec', { p_id: s.id }), '仕様書を削除しました。')) { void nav(`/projects/${projectId}/specs`); await refreshSpec(qc, s.id) }
   }
-  const open = (f: SpecFile) => run(async () => {
-    const { data, error } = await store().download(f.path)
-    if (error) throw new AppError(`「${f.name}」をダウンロードできませんでした。`)
-    download(f.name, data)
-  })
   const pdf = async () => {
     if (window.studioDesktop) return void run(() => window.studioDesktop!.savePdf(`${s.title}.pdf`))
     const before = document.title
@@ -199,12 +148,7 @@ export function SpecPage() {
           {s.body ? <DocText>{s.body}</DocText> : <p className="text-sub">本文はありません。{s.files.length > 0 && '添付ファイルを確認してください。'}</p>}
         </article>
         <aside className="no-print min-w-0 space-y-5">
-          <Panel title="添付ファイル" flush>
-            {!s.files.length ? <Empty>添付ファイルはありません。</Empty> : <ul className="divide-y divide-line">{s.files.map((f) => (
-              <li key={f.path}><button type="button" disabled={busy} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-muted" onClick={() => void open(f)}>
-                <Download size={16} className="shrink-0 text-sub" /><span className="min-w-0 flex-1 break-all">{f.name}</span><span className="shrink-0 text-xs text-sub tabular-nums">{fmtSize(f.size)}</span></button></li>
-            ))}</ul>}
-          </Panel>
+          <FilePanel bucket="spec-files" files={s.files} />
           <Panel title="変更履歴" flush>
             <ul className="max-h-96 divide-y divide-line overflow-y-auto">{s.spec_versions.map((v) => (
               <li key={v.id}><button type="button" className="w-full px-4 py-2.5 text-left hover:bg-muted" onClick={() => setOld(v)}>

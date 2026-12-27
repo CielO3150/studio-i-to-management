@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { useDirectory } from '../auth'
 import { ActivityList } from '../components/activity'
 import { isOverdue, TaskRows } from '../components/tasks'
-import { cx, Empty, LoadError, Loading, PageHeader, Panel, Progress, ProjectStatusTag, ProposalStatusTag } from '../components/ui'
+import { cx, Empty, LoadError, Loading, PageHeader, Panel, Progress, ProjectStatusTag, projectTone, ProposalStatusTag } from '../components/ui'
 import { useProjects, useProposals, useTasks } from '../lib/data'
 import { addDays, fmtAgo, fmtDate, today } from '../lib/date'
 import type { Task } from '../lib/types'
@@ -68,12 +68,12 @@ export function Home() {
           <Panel title="締め切りが近いタスク" action={more('/tasks?due=week')} flush><TaskRows tasks={soon.slice(0, 6)} showProject empty="7日以内に締め切りを迎えるタスクはありません。" /></Panel>
           <Panel title="プロジェクトの進捗" action={more('/projects')} flush>
             {!projects.length ? <Empty>{me.admin ? 'プロジェクトを作成すると、進捗がここに表示されます。' : '参加しているプロジェクトはありません。'}</Empty> : (
-              <ul className="divide-y divide-line">
+              <ul className="space-y-1.5 p-2">
                 {projects.map((p) => {
                   const list = tasks.filter((t) => t.project_id === p.id)
                   return (
-                    <li key={p.id}><Link to={`/projects/${p.id}`} className="grid items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-muted md:grid-cols-[1fr_14rem]">
-                      <span className="min-w-0"><span className="flex flex-wrap items-center gap-2"><span className="font-medium break-words">{p.name}</span><ProjectStatusTag status={p.status} /></span>
+                    <li key={p.id} className={cx('rounded-md border', projectTone(p.status))}><Link to={`/projects/${p.id}`} className="grid items-center gap-x-4 gap-y-1 px-3 py-2.5 [&:hover_[data-title]]:underline md:grid-cols-[1fr_14rem]">
+                      <span className="min-w-0"><span className="flex flex-wrap items-center gap-2"><span data-title className="font-medium break-words">{p.name}</span><ProjectStatusTag status={p.status} /></span>
                         <span className="text-xs text-sub">リリース予定 {fmtDate(p.release_date)}</span></span>
                       <Progress done={list.filter((t) => t.status === 'done').length} total={list.length} label={`${p.name}の進捗`} />
                     </Link></li>

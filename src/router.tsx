@@ -1,12 +1,16 @@
 import { createBrowserRouter, useRouteError } from 'react-router'
 import { Layout } from './components/Layout'
 import { Button } from './components/ui'
+import { Board } from './pages/Board'
 import { Home } from './pages/Home'
 import { MemberPage, Members } from './pages/Members'
 import { ActivityPage, CalendarPage, NotFound, Notifications, Settings } from './pages/Misc'
+import { DocImport } from './pages/Import'
+import { Notes } from './pages/Notes'
 import { ProjectActivity, ProjectCalendar, ProjectDependencies, ProjectHome, Projects, ProjectScope, ProjectTodo } from './pages/Projects'
 import { ProposalEdit, ProposalPage, Proposals } from './pages/Proposals'
 import { SpecEdit, SpecPage, Specs } from './pages/Specs'
+import { SurveyEdit, SurveyPage, Surveys } from './pages/Surveys'
 import { TaskPage, Tasks } from './pages/Tasks'
 
 function Crash() {
@@ -32,6 +36,12 @@ export const router = createBrowserRouter([
           { path: 'specs/:specId', element: <SpecPage /> },
           { path: 'specs/:specId/edit', element: <SpecEdit key="edit" /> },
           { path: 'proposals', element: <Proposals /> },
+          { path: 'notes', element: <Notes /> },
+          { path: 'board', element: <Board /> },
+          { path: 'surveys', element: <Surveys /> },
+          { path: 'surveys/new', element: <SurveyEdit key="new" /> },
+          { path: 'surveys/:surveyId', element: <SurveyPage /> },
+          { path: 'surveys/:surveyId/edit', element: <SurveyEdit key="edit" /> },
           { path: 'activity', element: <ProjectActivity /> },
         ],
       },
@@ -39,6 +49,7 @@ export const router = createBrowserRouter([
       { path: '/tasks/:taskId', element: <TaskPage key="task" /> },
       { path: '/calendar', element: <CalendarPage /> },
       { path: '/proposals', element: <Proposals /> },
+      { path: '/proposals/import', element: <DocImport /> },
       { path: '/proposals/new', element: <ProposalEdit key="new" /> },
       { path: '/proposals/:proposalId', element: <ProposalPage /> },
       { path: '/proposals/:proposalId/edit', element: <ProposalEdit key="edit" /> },

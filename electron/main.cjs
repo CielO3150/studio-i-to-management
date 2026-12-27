@@ -13,7 +13,7 @@ const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'",
   `img-src 'self' data: blob: https://*.supabase.co${local}`,
   `connect-src 'self' https://*.supabase.co wss://*.supabase.co${local}`,
-  "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+  "frame-src 'none'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
 ].join('; ')
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
@@ -48,7 +48,10 @@ function savedBounds() {
 }
 
 const isOurs = (url) => url === ORIGIN || url.startsWith(`${ORIGIN}/`)
-const openOutside = (url) => { if (/^https?:\/\//.test(url)) void shell.openExternal(url) }
+const isWeb = (url) => /^https?:\/\//.test(url)
+const openOutside = (url) => { if (isWeb(url)) void shell.openExternal(url) }
+// 並べて開くページは、アプリのデータと切り離した領域で表示する
+const PAGES = 'persist:pages'
 
 function createWindow() {
   const { width, height, maximized } = savedBounds()
@@ -57,7 +60,7 @@ function createWindow() {
     title: 'I-TO', backgroundColor: '#f5f6f8', autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false,
-      spellcheck: false, additionalArguments: [`--studio-version=${app.getVersion()}`],
+      spellcheck: false, webviewTag: true, additionalArguments: [`--studio-version=${app.getVersion()}`],
     },
   })
   if (maximized) win.maximize()
@@ -78,6 +81,19 @@ function createWindow() {
   // 外部のページはアプリの中では開かず、いつものブラウザで開く
   win.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' } })
   win.webContents.on('will-navigate', (event, url) => { if (!isOurs(url)) { event.preventDefault(); openOutside(url) } })
+  // 右側に並べて開くページ。アプリの機能には触れさせず、http と https だけを表示する
+  win.webContents.on('will-attach-webview', (event, prefs, params) => {
+    delete prefs.preload
+    Object.assign(prefs, { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false, allowRunningInsecureContent: false })
+    if (!isWeb(params.src) || params.partition !== PAGES) event.preventDefault()
+  })
+  win.webContents.on('did-attach-webview', (_event, page) => {
+    // 新しいタブで開くリンクは、同じ場所に表示する
+    page.setWindowOpenHandler(({ url }) => { if (isWeb(url)) void page.loadURL(url).catch(() => {}); return { action: 'deny' } })
+    const guard = (event, url) => { if (!isWeb(url)) event.preventDefault() }
+    page.on('will-navigate', guard)
+    page.on('will-redirect', guard)
+  })
   void win.loadURL(`${ORIGIN}/`)
 }
 
@@ -113,15 +129,36 @@ autoUpdater.on('update-available', (i) => setUpdate({ state: 'downloading', vers
 autoUpdater.on('download-progress', (p) => setUpdate({ state: 'downloading', version: update.version, percent: Math.round(p.percent) }))
 autoUpdater.on('update-not-available', () => setUpdate({ state: 'latest' }))
 autoUpdater.on('update-downloaded', (i) => setUpdate({ state: 'ready', version: i.version }))
-autoUpdater.on('error', () => setUpdate({ state: 'error' }))
+autoUpdater.on('error', (e) => setUpdate({ state: 'error', reason: reasonOf(e) }))
 
+// 失敗した理由を、直し方が違うものごとに分ける
+function reasonOf(e) {
+  const text = `${e?.code ?? ''} ${e?.message ?? ''}`
+  if (/net::ERR_|ENOTFOUND|ETIMEDOUT|ECONN|EAI_AGAIN/.test(text)) return 'offline'
+  if (/404|NOT_FOUND|NO_PUBLISHED_VERSIONS|No published versions/i.test(text)) return 'missing'
+  if (/sha512|checksum/i.test(text)) return 'broken'
+  return 'other'
+}
+// インストーラーを配布しているページ。作成時に決まった配布先(app-update.yml)から求める。
+function downloadPage() {
+  try {
+    const yml = fs.readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8')
+    const get = (key) => new RegExp(`^${key}: *['"]?([\\w.-]+)`, 'm').exec(yml)?.[1]
+    if (get('owner') && get('repo')) return `https://github.com/${get('owner')}/${get('repo')}/releases/latest`
+  } catch { /* 開発中は配布先がない */ }
+  return null
+}
+
+let checkedAt = 0
 async function check() {
   if (!app.isPackaged || ['checking', 'downloading', 'ready'].includes(update.state)) return
+  checkedAt = Date.now()
   try { await autoUpdater.checkForUpdates() } catch { /* error イベントで画面に知らせる */ }
 }
 handle('update:check', () => check())
 handle('update:state', () => update)
 handle('update:install', () => { if (update.state === 'ready') autoUpdater.quitAndInstall(true, true) })
+handle('update:page', () => { const url = downloadPage(); if (url) openOutside(url) })
 
 Menu.setApplicationMenu(Menu.buildFromTemplate([
   { label: '編集', submenu: [
@@ -138,7 +175,11 @@ app.on('window-all-closed', () => app.quit())
 void app.whenReady().then(() => {
   protocol.handle('app', serve)
   session.defaultSession.setPermissionRequestHandler((_c, permission, done) => done(permission === 'clipboard-sanitized-write'))
+  const pages = session.fromPartition(PAGES)
+  pages.setPermissionRequestHandler((_c, permission, done) => done(permission === 'fullscreen'))
+  pages.setPermissionCheckHandler(() => false)
   createWindow()
   void check()
-  setInterval(() => void check(), CHECK_EVERY)
+  // 通信できずに失敗したときは、4時間を待たずに確認し直す
+  setInterval(() => { if (update.state === 'error' || Date.now() - checkedAt >= CHECK_EVERY) void check() }, 15 * 60 * 1000)
 })

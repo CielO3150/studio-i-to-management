@@ -1,19 +1,21 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, CheckCheck, Download, FileDown, ImageUp, Pencil, Plus, RefreshCw, RotateCcw, Trash2, Upload } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Check, CheckCheck, Download, ExternalLink, FileDown, ImageUp, Pencil, Plus, RefreshCw, RotateCcw, Trash2, Upload } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useDirectory } from '../auth'
 import { ActivityList } from '../components/activity'
 import { CalendarView } from '../components/calendar'
-import { Avatar, Button, cx, Empty, Field, LoadError, Loading, Notice, PageHeader, Panel, Select, Tabs, useAction, useFeedback } from '../components/ui'
+import { Avatar, Button, cx, Empty, Field, LoadError, Loading, Notice, PageHeader, Panel, Progress, Select, Tabs, Tag, useAction, useFeedback } from '../components/ui'
+import { UPDATE_ERROR, useDesktopUpdate, useWebUpdate } from '../components/update'
 import { useNotifications, useTasks } from '../lib/data'
 import { fmtAgo, fmtDateTime, today } from '../lib/date'
-import { download, shrinkImage, toCsv } from '../lib/files'
+import { FIELD_ICONS, fieldIcon } from '../lib/fieldIcons'
+import { download, fmtSize, shrinkImage, toCsv } from '../lib/files'
 import { ENTITY, PRIORITY, PROPOSAL_SECTIONS, PROPOSAL_STATUS, TASK_STATUS } from '../lib/labels'
 import { useParamState } from '../lib/params'
 import { AppError, rpc, supabase, toAppError } from '../lib/supabase'
 import { ACCENTS, applyDisplay, DEFAULT_DISPLAY, palette, savedDisplay, THEMES, type Display } from '../lib/theme'
-import type { Notification, Proposal, SpecDetail, SpecFile, Task } from '../lib/types'
+import type { FieldRow, Notification, Proposal, SpecDetail, SpecFile, Task } from '../lib/types'
 import { PasswordForm } from './Auth'
 
 export const CalendarPage = () => <><PageHeader title="カレンダー" /><CalendarView /></>
@@ -81,17 +83,17 @@ export function Notifications() {
   )
 }
 
-const SECTIONS = { account: 'アカウント', display: '表示', fields: '担当分野', data: 'バックアップ・出力', trash: 'ゴミ箱', app: 'アプリ' }
+const SECTIONS = { account: 'アカウント', display: '表示', fields: '担当分野', usage: '容量', data: 'バックアップ・出力', trash: 'ゴミ箱', app: 'アプリ' }
 export function Settings() {
   const { me } = useDirectory()
   const [params, setParams] = useSearchParams()
-  const items = Object.fromEntries(Object.entries(SECTIONS).filter(([k]) => me.admin || !['trash', 'fields'].includes(k))) as typeof SECTIONS
+  const items = Object.fromEntries(Object.entries(SECTIONS).filter(([k]) => me.admin || !['trash', 'fields', 'usage'].includes(k))) as typeof SECTIONS
   const tab = (params.get('tab') ?? 'account') as keyof typeof SECTIONS
   return (
     <>
       <PageHeader title="設定" />
       <div className="mb-5 max-w-full overflow-x-auto"><Tabs label="設定の項目" value={tab} items={items} onChange={(v) => setParams({ tab: v }, { replace: true })} /></div>
-      {tab === 'display' ? <DisplaySection /> : tab === 'fields' && me.admin ? <FieldSection /> : tab === 'data' ? <DataSection /> : tab === 'trash' && me.admin ? <Trash /> : tab === 'app' ? <AppSection /> : <Account />}
+      {tab === 'display' ? <DisplaySection /> : tab === 'fields' && me.admin ? <FieldSection /> : tab === 'usage' && me.admin ? <UsageSection /> : tab === 'data' ? <DataSection /> : tab === 'trash' && me.admin ? <Trash /> : tab === 'app' ? <AppSection /> : <Account />}
     </>
   )
 }
@@ -188,6 +190,19 @@ function DisplaySection() {
   )
 }
 
+function FieldIcon({ field }: { field: FieldRow }) {
+  const Icon = fieldIcon(field.icon)
+  return <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-md bg-accent text-on-accent">{Icon ? <Icon size={18} /> : [...field.name][0]}</span>
+}
+const IconPicker = ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
+  <div role="group" aria-label="アイコン" className="flex w-full flex-wrap gap-1.5">
+    {Object.entries(FIELD_ICONS).map(([key, [Icon, label]]) => (
+      <button key={key} type="button" title={label} aria-label={label} aria-pressed={value === key} onClick={() => onChange(key)}
+        className={cx('flex size-9 items-center justify-center rounded-md border', value === key ? 'border-accent-line bg-accent text-on-accent' : 'border-line text-sub hover:bg-hover hover:text-ink')}><Icon size={18} /></button>
+    ))}
+  </div>
+)
+
 function FieldSection() {
   const { fields, active } = useDirectory()
   const tasks = useTasks().data ?? []
@@ -195,14 +210,15 @@ function FieldSection() {
   const { confirm } = useFeedback()
   const [run, busy] = useAction()
   const [name, setName] = useState('')
-  const [edit, setEdit] = useState<{ id: string; name: string } | null>(null)
+  const [icon, setIcon] = useState('')
+  const [edit, setEdit] = useState<FieldRow | null>(null)
   const act = async (job: () => Promise<unknown>, done: string) => {
     const ok = await run(job, done)
     await Promise.all(['fields', 'profiles', 'me'].map((k) => qc.invalidateQueries({ queryKey: [k] })))
     return ok
   }
-  const add = async () => { if (await act(() => rpc('save_field', { p_id: null, p_name: name }), `担当分野「${name.trim()}」を追加しました。`)) setName('') }
-  const rename = async () => { if (edit && await act(() => rpc('save_field', { p_id: edit.id, p_name: edit.name }), '名前を変更しました。')) setEdit(null) }
+  const add = async () => { if (await act(() => rpc('save_field', { p_id: null, p_name: name, p_icon: icon || null }), `担当分野「${name.trim()}」を追加しました。`)) { setName(''); setIcon('') } }
+  const rename = async () => { if (edit && await act(() => rpc('save_field', { p_id: edit.id, p_name: edit.name, p_icon: edit.icon }), '担当分野を変更しました。')) setEdit(null) }
   const remove = async (f: { id: string; name: string }) => {
     if (await confirm({ title: '担当分野を削除しますか？', body: `「${f.name}」を削除し、メンバーの担当分野からも外します。`, ok: '削除', danger: true })) await act(() => rpc('delete_field', { p_id: f.id }), '担当分野を削除しました。')
   }
@@ -212,13 +228,15 @@ function FieldSection() {
         <ul className="divide-y divide-line">{fields.map((f) => (
           <li key={f.id} className="flex min-h-14 flex-wrap items-center gap-2 px-4 py-2">
             {edit?.id === f.id ? (
-              <form className="flex flex-1 flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void rename() }}>
+              <form className="flex flex-1 flex-wrap gap-2 py-1" onSubmit={(e) => { e.preventDefault(); void rename() }}>
                 <input className="input w-auto! min-w-40 flex-1" aria-label={`${f.name}の新しい名前`} required maxLength={20} autoFocus value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
                 <Button type="submit" variant="primary" busy={busy}>保存</Button><Button onClick={() => setEdit(null)}>キャンセル</Button>
+                <IconPicker value={edit.icon ?? ''} onChange={(v) => setEdit({ ...edit, icon: v })} />
               </form>
             ) : <>
+              <FieldIcon field={f} />
               <span className="min-w-0 flex-1"><span className="font-medium">{f.name}</span><span className="ml-3 text-xs text-sub tabular-nums">担当 {active.filter((p) => p.member_fields.some((m) => m.field_id === f.id)).length}人 / タスク {tasks.filter((t) => t.field_id === f.id).length}件</span></span>
-              <Button small icon={Pencil} aria-label={`${f.name}の名前を変更`} onClick={() => setEdit(f)}>名前を変更</Button>
+              <Button small icon={Pencil} aria-label={`${f.name}を変更`} onClick={() => setEdit(f)}>名前とアイコンを変更</Button>
               <Button small variant="danger" icon={Trash2} aria-label={`${f.name}を削除`} busy={busy} onClick={() => void remove(f)}>削除</Button>
             </>}
           </li>
@@ -226,6 +244,7 @@ function FieldSection() {
         <form className="flex flex-wrap items-end gap-2 border-t border-line p-4" onSubmit={(e) => { e.preventDefault(); void add() }}>
           <Field label="新しい担当分野" className="min-w-44 flex-1"><input className="input" required maxLength={20} value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Button type="submit" variant="primary" icon={Plus} busy={busy}>追加</Button>
+          <IconPicker value={icon} onChange={setIcon} />
         </form>
       </Panel>
       <p className="mt-3 text-xs text-sub">追加した分野は、全プロジェクトのToDo、タスク、カレンダー、メンバーの担当分野で選べます。タスクや予定で使っている分野は削除できません。</p>
@@ -290,7 +309,7 @@ function DataSection() {
     if (data?.format !== 'studio-backup' || !data.exported_at) return void run(async () => { throw new AppError('このシステムのバックアップファイルではありません。') })
     if (!(await confirm({
       title: 'バックアップから復元しますか？', ok: '復元', danger: true,
-      body: <><p>{fmtDateTime(data.exported_at)} 時点のデータに戻します。</p><ul className="mt-2 list-disc space-y-1 pl-5"><li>いまあるタスク・仕様書・企画書・予定・プロジェクトは、その時点の内容で上書きされます。</li><li>その後に作成したデータは残ります。</li><li>念のため、先にいまのバックアップを保存してください。</li></ul></>,
+      body: <><p>{fmtDateTime(data.exported_at)} 時点のデータに戻します。</p><ul className="mt-2 list-disc space-y-1 pl-5"><li>いまあるタスク・仕様書・企画書・予定・メモ・ホワイトボード・アンケート・プロジェクトは、その時点の内容で上書きされます。</li><li>その後に作成したデータは残ります。</li><li>念のため、先にいまのバックアップを保存してください。</li></ul></>,
     }))) return
     await run(async () => { await rpc('import_backup', { p_backup: data }); await qc.invalidateQueries() }, '復元しました。')
   }
@@ -305,9 +324,9 @@ function DataSection() {
       </Panel>
       {me.admin && <Panel title="全データのバックアップ">
         <div className="space-y-4">
-          <p>プロジェクト、タスク、予定、仕様書、企画書、履歴、メンバー情報を1つのファイルに保存します。</p>
+          <p>プロジェクト、タスク、予定、仕様書、企画書、メモ、ホワイトボード、アンケート、履歴、メンバー情報を1つのファイルに保存します。</p>
           <Button variant="primary" icon={Download} busy={busy} onClick={() => void backup()}>バックアップを保存</Button>
-          <Notice tone="info">無料プランのSupabaseには自動バックアップがありません。週1回を目安に保存し、ほかのサービスやUSBメモリにも控えを置いてください。パスワード、画像、仕様書の添付ファイルは含まれません。</Notice>
+          <Notice tone="info">無料プランのSupabaseには自動バックアップがありません。週1回を目安に保存し、ほかのサービスやUSBメモリにも控えを置いてください。パスワード、画像、仕様書と企画書の添付ファイルは含まれません。</Notice>
           <div className="border-t border-line pt-4">
             <h3 className="mb-2 font-bold">バックアップから復元</h3>
             <input ref={file} type="file" accept="application/json,.json" hidden aria-label="バックアップファイル" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void restore(f) }} />
@@ -319,7 +338,7 @@ function DataSection() {
   )
 }
 
-type Trashed = { type: 'project' | 'task' | 'proposal' | 'event' | 'spec'; id: string; name: string; deleted_at: string; project: string; files?: string[] }
+type Trashed = { type: 'project' | 'task' | 'proposal' | 'event' | 'spec' | 'note' | 'survey'; id: string; name: string; deleted_at: string; project: string; files?: string[] }
 function Trash() {
   const qc = useQueryClient()
   const { projectName } = useDirectory()
@@ -333,7 +352,8 @@ function Trash() {
         if (error) throw toAppError(error)
         return (data as unknown as Record<string, string>[]).map((r) => ({ type, id: r.id, name: r[name], deleted_at: r.deleted_at, project: r.project_id, files: (r.files as unknown as SpecFile[] | undefined)?.map((f) => f.path) }))
       }
-      const all = await Promise.all([get('project', 'projects', 'name', ''), get('task', 'tasks', 'title', ',project_id'), get('proposal', 'proposals', 'title', ',project_id'), get('event', 'events', 'title', ',project_id'), get('spec', 'specs', 'title', ',project_id,files')])
+      const all = await Promise.all([get('project', 'projects', 'name', ''), get('task', 'tasks', 'title', ',project_id'), get('proposal', 'proposals', 'title', ',project_id,files'), get('event', 'events', 'title', ',project_id'), get('spec', 'specs', 'title', ',project_id,files'),
+        get('note', 'project_notes', 'body', ',project_id'), get('survey', 'surveys', 'title', ',project_id')])
       return all.flat().sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)) as Trashed[]
     },
   })
@@ -341,16 +361,19 @@ function Trash() {
   if (q.error) return <LoadError error={q.error} retry={() => void q.refetch()} />
   const act = async (name: string, r: Trashed, done: string) => {
     await run(async () => {
+      const inside = name === 'purge_item' && r.type === 'project' ? ((await supabase.from('proposals').select('files').eq('project_id', r.id)).data ?? []).flatMap((p) => (p.files as SpecFile[]).map((f) => f.path)) : []
       await rpc(name, { p_type: r.type, p_id: r.id })
-      if (name === 'purge_item') await dropFiles(r)
+      if (name === 'purge_item') await dropFiles(r, inside)
     }, done)
     await qc.invalidateQueries()
   }
-  // 完全に削除した仕様書の添付を、保存容量から取り除く。失敗しても削除そのものは済んでいる。
-  const dropFiles = async (r: Trashed) => {
-    const files = supabase.storage.from('spec-files')
-    const paths = r.type === 'spec' ? r.files : r.type === 'project' ? (await files.list(r.id, { limit: 1000 })).data?.map((f) => `${r.id}/${f.name}`) : []
-    if (paths?.length) await files.remove(paths)
+  // 完全に削除した仕様書と企画書の添付を、保存容量から取り除く。失敗しても削除そのものは済んでいる。
+  const dropFiles = async (r: Trashed, inside: string[]) => {
+    const specs = supabase.storage.from('spec-files')
+    const paths = r.type === 'spec' ? r.files : r.type === 'project' ? (await specs.list(r.id, { limit: 1000 })).data?.map((f) => `${r.id}/${f.name}`) : []
+    if (paths?.length) await specs.remove(paths)
+    const drafts = r.type === 'proposal' ? r.files : inside
+    if (drafts?.length) await supabase.storage.from('proposal-files').remove(drafts)
   }
   return (
     <>
@@ -358,9 +381,9 @@ function Trash() {
       <div className="panel overflow-hidden">
         {!q.data.length ? <Empty>ゴミ箱は空です。</Empty> : <ul className="divide-y divide-line">{q.data.map((r) => (
           <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
-            <div className="min-w-0 flex-1 basis-52"><div className="font-medium break-words">{r.name}</div><div className="text-xs text-sub">{[ENTITY[r.type], projectName(r.project), `${fmtDateTime(r.deleted_at)} 削除`].filter(Boolean).join(' / ')}</div></div>
+            <div className="min-w-0 flex-1 basis-52"><div className="line-clamp-2 font-medium break-words">{r.name}</div><div className="text-xs text-sub">{[ENTITY[r.type], projectName(r.project), `${fmtDateTime(r.deleted_at)} 削除`].filter(Boolean).join(' / ')}</div></div>
             <Button small icon={RotateCcw} busy={busy} onClick={() => void act('restore_item', r, '復元しました。')}>復元</Button>
-            <Button small variant="danger" icon={Trash2} busy={busy} onClick={() => void confirm({ title: '完全に削除しますか？', body: `「${r.name}」${r.type === 'project' ? 'と、中のタスク・仕様書・企画書・予定' : ''}を完全に削除します。元に戻せません。`, ok: '完全に削除', danger: true }).then((ok) => { if (ok) void act('purge_item', r, '完全に削除しました。') })}>完全に削除</Button>
+            <Button small variant="danger" icon={Trash2} busy={busy} onClick={() => void confirm({ title: '完全に削除しますか？', body: `「${r.name}」${r.type === 'project' ? 'と、中のタスク・仕様書・企画書・予定・メモ・ホワイトボード・アンケート' : ''}を完全に削除します。元に戻せません。`, ok: '完全に削除', danger: true }).then((ok) => { if (ok) void act('purge_item', r, '完全に削除しました。') })}>完全に削除</Button>
           </li>
         ))}</ul>}
       </div>
@@ -368,24 +391,71 @@ function Trash() {
   )
 }
 
+const LIMIT = { database: 500 * 1048576, files: 1024 * 1048576 }
+const BUCKETS: Record<string, string> = { 'spec-files': '仕様書の添付', 'proposal-files': '企画書の添付', 'project-images': 'プロジェクトの画像', avatars: 'メンバーのアイコン' }
+/** 無料プランの上限に対して、いまどこまで使っているか。代表者だけが見られる。 */
+function UsageSection() {
+  const q = useQuery({ queryKey: ['usage'], staleTime: 0, queryFn: () => rpc<{ database: number; files: Record<string, { size: number; count: number }> }>('storage_usage') })
+  if (q.isPending) return <Loading />
+  if (q.error) return <LoadError error={q.error} retry={() => void q.refetch()} />
+  const files = Object.values(q.data.files).reduce((n, f) => n + f.size, 0)
+  const ref = /^https:\/\/([a-z0-9]+)\.supabase\.co/.exec(import.meta.env.VITE_SUPABASE_URL ?? '')?.[1]
+  const meter = (title: string, used: number, limit: number, what: string, advice: string) => {
+    const pct = (used / limit) * 100
+    const tone = pct >= 90 ? 'red' : pct >= 70 ? 'amber' : 'green'
+    return (
+      <Panel title={title} action={<Tag tone={tone} bold={pct >= 70}>{pct >= 90 ? '残りわずか' : pct >= 70 ? '注意' : '余裕あり'}</Tag>}>
+        <div className="flex flex-wrap items-baseline justify-between gap-2"><span><span className="text-2xl font-bold tabular-nums">{fmtSize(limit - used)}</span><span className="ml-1.5 text-sub">使えます</span></span><span className="text-sm text-sub tabular-nums">{fmtSize(used)} / {fmtSize(limit)}（{pct < 0.1 ? '0.1%未満' : `${pct.toFixed(1)}%`}）</span></div>
+        <div role="progressbar" aria-label={title} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} className={cx('mt-2 h-2.5 overflow-hidden rounded-sm bg-hover', `tone-${tone}`)}><div className="h-full min-w-0.5 bg-(--tone)" style={{ width: `${Math.min(100, pct)}%` }} /></div>
+        <p className="mt-3 text-xs text-sub">{what}</p>
+        {pct >= 70 && <div className="mt-3"><Notice>{advice}</Notice></div>}
+      </Panel>
+    )
+  }
+  return (
+    <div className="max-w-5xl space-y-5">
+      <div className="grid items-start gap-5 md:grid-cols-2">
+        {meter('文字のデータ', q.data.database, LIMIT.database, 'タスク、企画書、仕様書の本文、メモ、履歴など。何も登録していない状態でも、十数MBを使います。上限を超えると、新しく保存できなくなります。', '全データのバックアップを保存してから、ゴミ箱の中身や使わないプロジェクトを完全に削除してください。')}
+        {meter('ファイル', files, LIMIT.files, '仕様書と企画書の添付、プロジェクトの画像、アイコン。上限を超えると、新しいファイルを追加できなくなります。', '大きな添付ファイルを減らすか、Google ドライブなどに置いてURLを書いてください。')}
+      </div>
+      <Panel title="ファイルの内訳" flush>
+        <ul className="divide-y divide-line">{Object.entries(BUCKETS).map(([k, name]) => (
+          <li key={k} className="flex items-center justify-between gap-3 px-4 py-2.5"><span>{name}</span><span className="text-sm text-sub tabular-nums">{q.data.files[k]?.count ?? 0}個 / {fmtSize(q.data.files[k]?.size ?? 0)}</span></li>
+        ))}</ul>
+      </Panel>
+      <div className="flex flex-wrap items-center gap-3"><Button icon={RefreshCw} busy={q.isFetching} onClick={() => void q.refetch()}>最新の状態にする</Button>
+        {ref && <a className="link text-sm underline" target="_blank" rel="noopener noreferrer" href={`https://supabase.com/dashboard/project/${ref}/settings/billing/usage`}>Supabaseで1か月の通信量を見る</a>}</div>
+      <p className="text-xs text-sub">上限は、Supabaseの無料プランの値（データベース500 MB、ファイル1 GB）です。1か月の通信量（無料プランは5 GB）はこの画面では取得できないため、上のリンクから確認してください。無料プランのままなら、超えても料金は請求されません。</p>
+    </div>
+  )
+}
+
 function AppSection() {
   const desk = window.studioDesktop
-  const [u, setU] = useState<UpdateState>({ state: 'idle' })
-  useEffect(() => desk?.onUpdate(setU), [desk])
+  const u = useDesktopUpdate()
+  const web = useWebUpdate()
   const url = import.meta.env.VITE_DOWNLOAD_URL as string | undefined
-  const TEXT = { idle: '', checking: '更新を確認しています。', downloading: `新しいバージョンをダウンロードしています。${u.percent ?? 0}%`, ready: `バージョン ${u.version} の準備ができました。`, latest: '最新のバージョンです。', error: '更新を確認できませんでした。通信を確認して、もう一度お試しください。' }
+  const TEXT = { idle: '', checking: '更新を確認しています。', downloading: `新しいバージョンをダウンロードしています。${u.percent ?? 0}%`, ready: `バージョン ${u.version} の準備ができました。`, latest: '最新のバージョンです。', error: UPDATE_ERROR[u.reason ?? 'other'] }
   return (
     <div className="max-w-xl">
       <Panel title={desk ? 'Windows版' : 'Web版'}>
         <p>バージョン {desk?.version ?? __APP_VERSION__}</p>
         {desk ? (
           <div className="mt-4 space-y-3">
-            <p role="status" className="text-sub">{TEXT[u.state]}</p>
+            <div role="status">{u.state === 'error' ? <Notice>{TEXT.error}</Notice> : <p className="text-sub">{TEXT[u.state]}</p>}</div>
+            {u.state === 'downloading' && <Progress done={u.percent ?? 0} total={100} label="ダウンロードの進み具合" />}
+            <div className="flex flex-wrap gap-2">
             {u.state === 'ready' ? <Button variant="primary" onClick={() => void desk.installUpdate()}>再起動して更新</Button>
               : <Button icon={RefreshCw} busy={u.state === 'checking' || u.state === 'downloading'} onClick={() => void desk.checkForUpdates()}>更新を確認</Button>}
-            <p className="text-xs text-sub">更新は起動時と4時間ごとに自動で確認します。</p>
+              <Button icon={ExternalLink} onClick={() => void desk.openDownloadPage()}>配布ページを開く</Button>
+            </div>
+            <p className="text-xs text-sub">起動時と4時間ごとに自動で確認し、新しいバージョンがあればダウンロードします。「再起動して更新」を押すか、ソフトを閉じたときに入れ替わり、古いバージョンは自動で削除されます。</p>
           </div>
-        ) : url && /^https:\/\//.test(url) ? <p className="mt-4"><a className="link" href={url} target="_blank" rel="noreferrer">Windows版をダウンロード</a></p> : null}
+        ) : <div className="mt-4 space-y-3">
+          <p role="status" className="text-sub">{web ? '新しいバージョンが公開されています。' : '新しいバージョンが公開されると、画面の上でお知らせします。'}</p>
+          {web && <Button variant="primary" onClick={() => location.reload()}>読み込み直して更新</Button>}
+          {url && /^https:\/\//.test(url) && <p><a className="link" href={url} target="_blank" rel="noreferrer">Windows版をダウンロード</a></p>}
+        </div>}
       </Panel>
     </div>
   )

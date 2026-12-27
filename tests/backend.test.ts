@@ -522,3 +522,114 @@ describe('バックアップ', () => {
     expect((await ok<any[]>(b.from('projects').select('id'))).length).toBe(1)
   })
 })
+
+describe('1.2 で追加した機能の権限', () => {
+  const uid = () => crypto.randomUUID()
+  it('メモは参加メンバーだけが見て書け、削除は書いた人と責任者だけができる', async () => {
+    const m = await ok<any>(a.rpc('save_note', { p_id: null, p_version: null, p_data: { project_id: P1, body: 'メモ' } }))
+    expect(await row(lead, 'project_notes', m.id).catch(() => null)).toMatchObject({ body: 'メモ' })
+    expect((await b.from('project_notes').select('id').eq('id', m.id)).data).toEqual([])
+    await denied(b.rpc('save_note', { p_id: null, p_version: null, p_data: { project_id: P1, body: 'x' } }), 'PT403')
+    await denied(b.rpc('save_note', { p_id: m.id, p_version: 1, p_data: { body: 'x' } }), 'PT404')
+    await ok(lead.rpc('save_note', { p_id: m.id, p_version: 1, p_data: { body: 'メモ2' } }).then((r) => ({ ...r, data: r.data ?? true })))
+    await denied(a.rpc('save_note', { p_id: m.id, p_version: 1, p_data: { body: '古い版' } }), 'PT409')
+    await denied(a.from('project_notes').update({ body: 'x' }).eq('id', m.id).select(), '42501')
+    const byLead = await ok<any>(lead.rpc('save_note', { p_id: null, p_version: null, p_data: { project_id: P1, body: '責任者のメモ' } }))
+    await denied(a.rpc('delete_note', { p_id: byLead.id }), 'PT403')
+    expect((await lead.rpc('delete_note', { p_id: m.id })).error).toBeNull()
+    expect((await a.from('project_notes').select('id').eq('id', m.id)).data).toEqual([])
+    expect((await admin.rpc('restore_item', { p_type: 'note', p_id: m.id })).error).toBeNull()
+    expect((await a.from('project_notes').select('id').eq('id', m.id)).data).toHaveLength(1)
+  })
+
+  it('ホワイトボードは参加メンバーだけが編集でき、別のプロジェクトの部品や資料は扱えない', async () => {
+    const [x, y, l] = [uid(), uid(), uid()]
+    const items = [{ id: x, kind: 'text', x: 0, y: 0, w: 100, h: 50, body: '始まり', color: 'yellow' }, { id: y, kind: 'frame', x: 200, y: 0, w: 300, h: 200 }, { id: l, kind: 'line', from_id: x, to_id: y }]
+    expect((await a.rpc('save_board', { p_project: P1, p_items: items })).error).toBeNull()
+    expect((await lead.from('board_items').select('id').eq('project_id', P1)).data).toHaveLength(3)
+    expect((await b.from('board_items').select('id').eq('project_id', P1)).data).toEqual([])
+    await denied(b.rpc('save_board', { p_project: P1, p_items: items }), 'PT403')
+    // 自分のプロジェクトを名乗って、ほかのプロジェクトの部品を書き換えたり消したりできない
+    await denied(b.rpc('save_board', { p_project: P2, p_items: [{ ...items[0], body: '書き換え' }] }), 'PT422')
+    expect((await b.rpc('save_board', { p_project: P2, p_items: [], p_deleted: [x] })).error).toBeNull()
+    expect((await a.from('board_items').select('body').eq('id', x).single()).data).toEqual({ body: '始まり' })
+    // 別のプロジェクトの部品につながる線は作られない
+    const q = uid()
+    await b.rpc('save_board', { p_project: P2, p_items: [{ id: q, kind: 'text', w: 100, h: 50 }, { id: uid(), kind: 'line', from_id: q, to_id: x }] })
+    expect((await b.from('board_items').select('id').eq('project_id', P2)).data).toHaveLength(1)
+    const other = (await ok<any>(b.rpc('save_spec', { p_id: null, p_version: null, p_data: { project_id: P2, title: '別の仕様', body: '', files: [] } }))).id
+    await denied(a.rpc('save_board', { p_project: P1, p_items: [{ id: uid(), kind: 'spec', ref_id: other, w: 100, h: 50 }] }), 'PT422')
+    // 部品を消すと、つながった線も消える
+    await a.rpc('save_board', { p_project: P1, p_items: [], p_deleted: [x] })
+    expect((await a.from('board_items').select('id').eq('project_id', P1)).data).toEqual([{ id: y }])
+  })
+
+  it('アンケートは参加メンバーが答え、自分以外の回答は変えられず、締め切り後は答えられない', async () => {
+    const s = await ok<any>(a.rpc('save_survey', { p_id: null, p_version: null, p_data: { project_id: P1, title: '確認', questions: [{ id: 'q1', section: 'A', text: '楽しい？' }, { id: 'q2', section: 'A', text: '難しい？' }] } }))
+    await denied(a.rpc('save_survey', { p_id: null, p_version: null, p_data: { project_id: P1, title: '空', questions: [] } }), 'PT422')
+    await denied(a.rpc('save_survey', { p_id: null, p_version: null, p_data: { project_id: P1, title: '重複', questions: [{ id: 'q', text: 'a' }, { id: 'q', text: 'b' }] } }), 'PT422')
+    expect((await a.rpc('answer_survey', { p_survey: s.id, p_question: 'q1', p_checked: true })).error).toBeNull()
+    expect((await a.rpc('answer_survey', { p_survey: s.id, p_question: 'q1', p_note: 'はい' })).error).toBeNull()
+    expect((await lead.rpc('answer_survey', { p_survey: s.id, p_question: 'q1', p_note: 'いいえ' })).error).toBeNull()
+    const { data } = await lead.from('survey_answers').select('profile_id,checked,note').eq('survey_id', s.id)
+    expect(data).toHaveLength(2)
+    expect(data).toContainEqual({ profile_id: id.a, checked: true, note: 'はい' })
+    await denied(a.rpc('answer_survey', { p_survey: s.id, p_question: 'q9', p_checked: true }), 'PT409')
+    await denied(b.rpc('answer_survey', { p_survey: s.id, p_question: 'q1', p_checked: true }), 'PT404')
+    expect((await b.from('survey_answers').select('note').eq('survey_id', s.id)).data).toEqual([])
+    await denied(a.from('survey_answers').insert({ survey_id: s.id, question_id: 'q2', profile_id: id.lead, checked: true }), '42501')
+    await ok(lead.rpc('save_survey', { p_id: s.id, p_version: 1, p_data: { closed: true } }))
+    await denied(a.rpc('answer_survey', { p_survey: s.id, p_question: 'q2', p_checked: true }), 'PT422')
+    await denied(b.rpc('delete_survey', { p_id: s.id }), 'PT404')
+  })
+
+  it('企画書の添付は、企画書を見られる人だけが読め、他人の場所のファイルは付けられない', async () => {
+    const path = `${id.a}/${uid()}.txt`
+    expect((await a.storage.from('proposal-files').upload(path, new Blob(['秘密']))).error).toBeNull()
+    expect((await b.storage.from('proposal-files').upload(`${id.a}/${uid()}.txt`, new Blob(['x']))).error).toBeTruthy()
+    const p = await ok<any>(a.rpc('save_proposal', { p_id: null, p_version: null, p_data: { title: '添付あり', content: {}, files: [{ path, name: '図.txt', size: 6 }] } }))
+    expect((await admin.storage.from('proposal-files').download(path)).error).toBeNull()
+    expect((await lead.storage.from('proposal-files').download(path)).error).toBeTruthy()
+    // 他人のファイルを自分の企画書に付けて読むことはできない
+    await denied(b.rpc('save_proposal', { p_id: null, p_version: null, p_data: { title: '盗み見', content: {}, files: [{ path, name: '図.txt', size: 6 }] } }), 'PT422')
+    // プロジェクトに入れると、参加メンバーが読める
+    await ok(a.rpc('save_proposal', { p_id: p.id, p_version: 1, p_data: { project_id: P1 } }))
+    expect((await lead.storage.from('proposal-files').download(path)).error).toBeNull()
+    expect((await b.storage.from('proposal-files').download(path)).error).toBeTruthy()
+    // 使っている間は消えない
+    await a.storage.from('proposal-files').remove([path])
+    expect((await a.storage.from('proposal-files').download(path)).error).toBeNull()
+    await ok(a.rpc('save_proposal', { p_id: p.id, p_version: 2, p_data: { files: [] } }))
+    await a.storage.from('proposal-files').remove([path])
+    expect((await a.storage.from('proposal-files').download(path)).error).toBeTruthy()
+  })
+
+  it('容量は代表者だけが見られ、分野の絵柄は1.1の呼び出し方では変わらない', async () => {
+    const u = await ok<any>(admin.rpc('storage_usage'))
+    expect(u.database).toBeGreaterThan(1e6)
+    await denied(a.rpc('storage_usage'), 'PT403')
+    const f = await ok<string>(admin.rpc('save_field', { p_id: null, p_name: `絵${run}`, p_icon: 'bug' }))
+    await ok(admin.rpc('save_field', { p_id: f, p_name: `絵柄${run}` }))
+    expect(await row(admin, 'fields', f)).toMatchObject({ name: `絵柄${run}`, icon: 'bug' })
+    await denied(a.rpc('save_field', { p_id: f, p_name: 'x', p_icon: 'code' }), 'PT403')
+    await admin.rpc('delete_field', { p_id: f })
+  })
+
+  it('メモ、ボード、アンケートもバックアップから戻せ、1.1のバックアップも読み込める', async () => {
+    const n = (await ok<any>(a.rpc('save_note', { p_id: null, p_version: null, p_data: { project_id: P1, body: '残したいメモ' } }))).id
+    const item = uid()
+    await a.rpc('save_board', { p_project: P1, p_items: [{ id: item, kind: 'text', body: '残したい付箋', w: 100, h: 50 }] })
+    const backup = await ok<any>(admin.rpc('export_backup'))
+    await lead.rpc('delete_note', { p_id: n })
+    await admin.rpc('purge_item', { p_type: 'note', p_id: n })
+    await a.rpc('save_board', { p_project: P1, p_items: [], p_deleted: [item] })
+    await ok(admin.rpc('import_backup', { p_backup: backup }).then((r) => ({ ...r, data: r.data ?? true })))
+    expect(await row(a, 'project_notes', n)).toMatchObject({ body: '残したいメモ' })
+    expect(await row(a, 'board_items', item)).toMatchObject({ body: '残したい付箋' })
+    const old = structuredClone(backup)
+    for (const k of ['project_notes', 'board_items', 'surveys', 'survey_answers']) delete old.tables[k]
+    for (const p of old.tables.proposals) delete p.files
+    for (const f of old.tables.fields) delete f.icon
+    expect((await admin.rpc('import_backup', { p_backup: old })).error).toBeNull()
+  })
+})

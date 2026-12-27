@@ -1,4 +1,5 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, type MouseEvent, type ReactNode } from 'react'
+import { openPage } from './pane'
 
 // 全角の記号や括弧は URL に含めない
 const URLS = /(?:https?:\/\/|www\.)[^\s<>"'`　、。，．「」『』【】（）〈〉《》［］｛｝！？…]+/gi
@@ -22,9 +23,15 @@ const parts = (text: string) => {
   if (at < text.length) out.push({ text: text.slice(at) })
   return out
 }
-export const Anchor = ({ href, children }: { href: string; children: ReactNode }) => (
-  <a className="link underline break-all" href={href} target="_blank" rel="noopener noreferrer">{children}</a>
-)
+/** 外部のページへのリンク。画面の右側に並べて開き、開けないときは新しいタブで開く。 */
+export function Anchor({ href, children }: { href: string; children: ReactNode }) {
+  const click = (e: MouseEvent<HTMLAnchorElement>) => {
+    // Ctrl や Shift を押しながらのクリックは、ブラウザの動きに任せる
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+    if (openPage(href, e.currentTarget)) e.preventDefault()
+  }
+  return <a className="link underline break-all" href={href} target="_blank" rel="noopener noreferrer" onClick={click}>{children}</a>
+}
 
 /** 文章の中の URL をクリックできるようにして表示する */
 export const LinkText = ({ children }: { children: string }) =>
@@ -37,7 +44,10 @@ export function LinksIn({ text }: { text: string }) {
   return <ul className="mt-1.5 space-y-0.5 text-sm">{links.map((l) => <li key={l}><Anchor href={l}>{l}</Anchor></li>)}</ul>
 }
 
-/** 仕様書の本文。行頭の # は見出し、- は箇条書きになる。 */
+const TABLE = /^\s*\|.*\|\s*$/
+const cells = (line: string) => line.trim().slice(1, -1).split('|').map((c) => c.trim())
+
+/** 仕様書の本文。行頭の # は見出し、- は箇条書き、| で区切って囲んだ行は表になる。 */
 export function DocText({ children }: { children: string }) {
   const blocks: ReactNode[] = []
   const lines = children.split(/\r?\n/)
@@ -53,8 +63,15 @@ export function DocText({ children }: { children: string }) {
       blocks.push(<ul key={start} className="my-1.5 list-disc space-y-0.5 pl-6">{lines.slice(start, i).map((l, n) => (
         <li key={n} style={{ marginLeft: `${Math.min(4, Math.floor(/^\s*/.exec(l)![0].length / 2))}em` }}><LinkText>{l.replace(/^\s*[-・]\s+/, '')}</LinkText></li>
       ))}</ul>)
+    } else if (TABLE.test(lines[i])) {
+      while (i < lines.length && TABLE.test(lines[i])) i++
+      const [head, ...rows] = lines.slice(start, i).map(cells).filter((r) => !r.every((c) => /^:?-+:?$/.test(c)))
+      blocks.push(<div key={start} className="my-3 overflow-x-auto"><table className="min-w-1/2 border-collapse text-sm leading-6">
+        <thead><tr>{head?.map((c, n) => <th key={n} className="border border-line bg-muted px-3 py-1 text-left font-medium">{c}</th>)}</tr></thead>
+        <tbody>{rows.map((r, k) => <tr key={k}>{r.map((c, n) => <td key={n} className="border border-line px-3 py-1"><LinkText>{c}</LinkText></td>)}</tr>)}</tbody>
+      </table></div>)
     } else {
-      while (i < lines.length && !/^(#{1,3}\s+.|\s*[-・]\s+)/.test(lines[i])) i++
+      while (i < lines.length && !/^(#{1,3}\s+.|\s*[-・]\s+)/.test(lines[i]) && !TABLE.test(lines[i])) i++
       blocks.push(<p key={start} className="break-words whitespace-pre-wrap"><LinkText>{lines.slice(start, i).join('\n')}</LinkText></p>)
     }
   }
