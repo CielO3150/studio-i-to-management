@@ -1,15 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Flag, Play, Plus, Rocket, Trash2, Users } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useDirectory } from '../auth'
 import { refreshEvent, useEvents, useTasks } from '../lib/data'
-import { addDays, addMonths, dateOf, diffDays, fmtDate, fmtShort, startOfWeek, timeOf, today, toIso } from '../lib/date'
-import { EVENT_TYPE, fieldName, FIELDS, TASK_STATUS } from '../lib/labels'
+import { addDays, addMonths, dateOf, diffDays, fmtDate, fmtShort, startOfWeek, timeOf, today, toIso, weekday } from '../lib/date'
+import { EVENT_TYPE, TASK_STATUS } from '../lib/labels'
 import { useParamState } from '../lib/params'
-import { rpc } from '../lib/supabase'
+import { AppError, rpc } from '../lib/supabase'
 import type { CalendarEvent, EventType, Project, Task } from '../lib/types'
 import { isOverdue, useTaskActions } from './tasks'
+import { LinksIn } from './text'
 import { Button, CheckList, cx, Empty, Field, IconButton, LoadError, Loading, Modal, Select, Tabs, useAction, useFeedback } from './ui'
 
 type Item = {
@@ -32,6 +33,22 @@ export function CalendarView({ projectId }: { projectId?: string }) {
   const [form, setForm] = useState<{ event?: CalendarEvent; date?: string; time?: string } | null>(null)
   const view = (get('view') || localStorage.getItem(VIEW_KEY) || (innerWidth < 768 ? 'list' : 'month')) as View
   const day = /^\d{4}-\d{2}-\d{2}$/.test(get('date')) ? get('date') : today()
+  // 月とリストは全期間がつながっているため、いま見えている月だけを別に覚える
+  const [seen, setSeen] = useState(day.slice(0, 7))
+  // 移動先の日付。URL の反映を待たずに動かすため、別に持つ。
+  const [jump, setJump] = useState({ date: day })
+  const settled = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const { fail } = useFeedback()
+  useEffect(() => () => clearTimeout(settled.current), [])
+  // 通知から開いたときは、その予定を表示する
+  const wanted = get('event')
+  useEffect(() => {
+    if (!wanted || !events.data) return
+    const e = events.data.find((x) => x.id === wanted)
+    set(e ? { event: '', date: dateOf(e.starts_at) } : { event: '' })
+    if (e) { setForm({ event: e }); setJump({ date: dateOf(e.starts_at) }) } else fail(new AppError('この予定は取り消されています。', 422))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, events.data])
   if (tasks.isPending || events.isPending) return <Loading />
   if (tasks.error || events.error) return <LoadError error={tasks.error ?? events.error} retry={() => { void tasks.refetch(); void events.refetch() }} />
 
@@ -40,20 +57,20 @@ export function CalendarView({ projectId }: { projectId?: string }) {
   for (const t of tasks.data) {
     if ((project && t.project_id !== project) || (field && t.field_id !== field) || (who && !t.assignees.some((a) => a.profile_id === who))) continue
     const base = { title: t.title, project: t.project_id, task: t, done: t.status === 'done', movable: dir.canEditTask(t) }
-    if (t.start_date && t.start_date !== t.due_date) items.push({ ...base, key: `${t.id}s`, from: t.start_date, to: t.start_date, kind: '開始', edge: 'start', icon: Play, tone: 'bg-white border-line text-ink' })
-    if (t.due_date) items.push({ ...base, key: `${t.id}d`, from: t.due_date, to: t.due_date, kind: '締め切り', edge: 'due', icon: Flag, tone: isOverdue(t) ? 'bg-white border-danger text-danger' : 'bg-navy-50 border-navy-200 text-navy-800' })
+    if (t.start_date && t.start_date !== t.due_date) items.push({ ...base, key: `${t.id}s`, from: t.start_date, to: t.start_date, kind: '開始', edge: 'start', icon: Play, tone: 'bg-surface border-line text-ink' })
+    if (t.due_date) items.push({ ...base, key: `${t.id}d`, from: t.due_date, to: t.due_date, kind: '締め切り', edge: 'due', icon: Flag, tone: isOverdue(t) ? 'bg-surface border-danger text-danger' : 'bg-accent-soft border-accent-line text-accent-ink' })
   }
   for (const e of events.data) {
     if ((project && e.project_id !== project) || (field && e.field_id !== field) || (who && !e.event_attendees.some((a) => a.profile_id === who))) continue
     items.push({
       key: e.id, from: dateOf(e.starts_at), to: dateOf(e.ends_at), time: e.all_day ? undefined : timeOf(e.starts_at), endTime: e.all_day ? undefined : timeOf(e.ends_at),
-      title: e.title, kind: EVENT_TYPE[e.type], project: e.project_id ?? '', icon: Users, tone: 'bg-navy-700 border-navy-700 text-white', event: e,
+      title: e.title, kind: EVENT_TYPE[e.type], project: e.project_id ?? '', icon: Users, tone: 'bg-accent border-accent-line text-on-accent', event: e,
       movable: e.project_id ? dir.canManage(e.project_id) || e.created_by === dir.me.id : dir.me.admin,
     })
   }
   if (!field && !who) for (const p of dir.projects) {
     if (project && p.id !== project) continue
-    const base = { project: p.id, projectRow: p, movable: dir.canManage(p.id), icon: Rocket, tone: 'bg-gray-800 border-gray-800 text-white' }
+    const base = { project: p.id, projectRow: p, movable: dir.canManage(p.id), icon: Rocket, tone: 'bg-ink border-ink text-surface' }
     if (p.start_date) items.push({ ...base, key: `${p.id}s`, from: p.start_date, to: p.start_date, title: p.name, kind: 'プロジェクト開始', edge: 'start' })
     if (p.release_date) items.push({ ...base, key: `${p.id}r`, from: p.release_date, to: p.release_date, title: p.name, kind: 'リリース予定', edge: 'due' })
   }
@@ -92,8 +109,8 @@ export function CalendarView({ projectId }: { projectId?: string }) {
     onDragOver: (e: React.DragEvent) => e.preventDefault(),
     onDrop: (e: React.DragEvent) => { e.preventDefault(); const [k, g] = e.dataTransfer.getData('text/plain').split('|'); void move(k, d, g) },
   })
-  const Chip = ({ i, d, full }: { i: Item; d: string; full?: boolean }) => (
-    <button type="button" draggable={i.movable} onDragStart={(e) => { e.dataTransfer.setData('text/plain', `${i.key}|${d}`); e.dataTransfer.effectAllowed = 'move' }}
+  const chip = (i: Item, d: string, full?: boolean) => (
+    <button key={i.key} type="button" draggable={i.movable} onDragStart={(e) => { e.dataTransfer.setData('text/plain', `${i.key}|${d}`); e.dataTransfer.effectAllowed = 'move' }}
       onClick={(e) => { e.stopPropagation(); open(i) }} title={`${i.kind}: ${i.title}${i.project ? `（${dir.projectName(i.project)}）` : ''}`}
       className={cx('flex w-full items-center gap-1 rounded-sm border px-1 text-left text-xs leading-5', i.tone, i.done && 'opacity-55')}>
       <i.icon size={11} className="shrink-0" />
@@ -103,57 +120,63 @@ export function CalendarView({ projectId }: { projectId?: string }) {
     </button>
   )
 
-  const step = (n: number) => set({ date: view === 'month' || view === 'list' ? addMonths(day, n) : addDays(day, view === 'week' ? 7 * n : n) })
-  const first = `${day.slice(0, 7)}-01`
+  const flow = view === 'month' || view === 'list'
+  const goTo = (date: string) => { clearTimeout(settled.current); set({ date }); setJump({ date }) }
+  const step = (n: number) => goTo(flow ? addMonths(`${seen}-01`, n) : addDays(day, view === 'week' ? 7 * n : n))
+  // スクロールが止まったら、表示中の月を URL に残す(週・日の表示に切り替えたときも同じ月を開くため)
+  const onMonth = (m: string) => {
+    setSeen(m)
+    clearTimeout(settled.current)
+    settled.current = setTimeout(() => { if (new URLSearchParams(location.search).get('date')?.slice(0, 7) !== m) set({ date: m === today().slice(0, 7) ? today() : `${m}-01` }) }, 400)
+  }
+  // 登録されている一番古い日から一番新しい日までを必ず含める。入力間違いの遠い日付に引きずられないよう、前後50年で止める。
+  const thisYear = Number(today().slice(0, 4))
+  const years = [...items.flatMap((i) => [i.from, i.to]), day].map((d) => Number(d.slice(0, 4))).filter((y) => Math.abs(y - thisYear) <= 50)
+  const range: [number, number] = [Math.min(thisYear - 5, ...years), Math.max(thisYear + 10, ...years)]
   const week = startOfWeek(day)
-  const heading = view === 'week' ? `${fmtDate(week)} 〜 ${fmtDate(addDays(week, 6))}` : view === 'day' ? `${fmtDate(day)}（${fmtShort(day).slice(-2, -1)}）` : `${Number(day.slice(0, 4))}年${Number(day.slice(5, 7))}月`
+  const heading = view === 'week' ? `${fmtDate(week)} 〜 ${fmtDate(addDays(week, 6))}` : view === 'day' ? `${fmtDate(day)}（${fmtShort(day).slice(-2, -1)}）` : monthName(seen)
   let body: ReactNode
   if (view === 'month') {
-    const start = startOfWeek(first)
-    const count = Math.ceil((diffDays(start, addMonths(first, 1))) / 7) * 7
     body = (
-      <div className="panel overflow-hidden">
-        <div className="grid grid-cols-7 border-b border-line bg-gray-50 text-center text-xs text-sub">{['日', '月', '火', '水', '木', '金', '土'].map((d) => <div key={d} className="py-1.5">{d}</div>)}</div>
-        <div className="grid grid-cols-7">
-          {Array.from({ length: count }, (_, n) => addDays(start, n)).map((d, n) => {
-            const list = on(d)
-            return (
-              <div key={d} data-date={d} {...dropProps(d)} onClick={() => setForm({ date: d })}
-                className={cx('group min-h-20 min-w-0 cursor-pointer border-line p-1 md:min-h-28', n % 7 !== 6 && 'border-r', n < count - 7 && 'border-b', d.slice(0, 7) !== first.slice(0, 7) && 'bg-gray-50 text-sub')}>
-                <button type="button" aria-label={`${fmtDate(d)}の予定を見る`} onClick={(e) => { e.stopPropagation(); set({ view: 'day', date: d }) }}
-                  className={cx('mb-0.5 inline-flex size-6 items-center justify-center rounded-sm text-xs tabular-nums hover:underline', d === today() && 'bg-navy-800 font-bold text-white')}>{Number(d.slice(8))}</button>
-                <div className="space-y-0.5">
-                  {list.slice(0, 3).map((i) => <Chip key={i.key} i={i} d={d} />)}
-                  {list.length > 3 && <button type="button" className="text-xs text-sub hover:underline" onClick={(e) => { e.stopPropagation(); set({ view: 'day', date: d }) }}>ほか{list.length - 3}件</button>}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      </div>
+      <MonthFlow range={range} jump={jump} onMonth={onMonth} cell={(d) => {
+        const list = on(d)
+        return (
+          <div key={d} data-date={d} {...dropProps(d)} onClick={() => setForm({ date: d })}
+            className={cx('min-w-0 cursor-pointer overflow-hidden border-line p-1', weekday(d) !== 6 && 'border-r', addDays(d, 7).slice(5, 7) !== d.slice(5, 7) ? 'border-b-2 border-b-sub/45' : 'border-b',
+              Number(d.slice(8)) === 1 && weekday(d) > 0 && 'shadow-[inset_2px_0_0_var(--color-sub)]', Number(d.slice(5, 7)) % 2 === 0 && 'bg-muted')}>
+            <button type="button" aria-label={`${fmtDate(d)}の予定を見る`} onClick={(e) => { e.stopPropagation(); set({ view: 'day', date: d }) }}
+              className={cx('mb-0.5 inline-flex h-6 min-w-6 items-center justify-center rounded-sm px-1 text-xs whitespace-nowrap tabular-nums hover:underline', d === today() ? 'bg-accent font-bold text-on-accent' : d.endsWith('-01') && 'font-bold')}>{d.endsWith('-01') ? <><span className="max-sm:hidden">{Number(d.slice(5, 7))}月1日</span><span className="sm:hidden">{Number(d.slice(5, 7))}/1</span></> : Number(d.slice(8))}</button>
+            <div className="space-y-0.5">
+              {list.slice(0, list.length > 4 ? 3 : 4).map((i) => chip(i, d))}
+              {list.length > 4 && <button type="button" className="block text-xs text-sub hover:underline" onClick={(e) => { e.stopPropagation(); set({ view: 'day', date: d }) }}>ほか{list.length - 3}件</button>}
+            </div>
+          </div>
+        )
+      }} />
     )
   } else if (view === 'list') {
-    const days = Array.from({ length: diffDays(first, addMonths(first, 1)) }, (_, n) => addDays(first, n)).filter((d) => on(d).length)
+    const byDay = new Map<string, Item[]>()
+    for (const i of items) for (let d = i.from, n = 0; d <= i.to && n < 400; d = addDays(d, 1), n++) byDay.set(d, [...(byDay.get(d) ?? []), i])
+    const months = new Map<string, string[]>()
+    for (const d of [...byDay.keys()].sort()) months.set(d.slice(0, 7), [...(months.get(d.slice(0, 7)) ?? []), d])
+    for (const m of [today().slice(0, 7), day.slice(0, 7)]) if (!months.has(m)) months.set(m, [])
     body = (
-      <div className="panel divide-y divide-line">
-        {!days.length && <Empty>この月の予定はありません。</Empty>}
-        {days.map((d) => (
-          <div key={d} className="grid gap-2 px-4 py-3 sm:grid-cols-[6.5rem_1fr]">
-            <div className={cx('font-medium tabular-nums', d === today() && 'text-navy-700')}>{fmtShort(d)}{d === today() && <span className="ml-1.5 text-xs">今日</span>}</div>
-            <ul className="min-w-0 space-y-2">
-              {on(d).map((i) => (
-                <li key={i.key}>
-                  <button type="button" onClick={() => open(i)} className="flex w-full min-w-0 flex-wrap items-center gap-x-3 text-left hover:underline">
-                    <span className="flex w-28 shrink-0 items-center gap-1.5 text-xs text-sub"><i.icon size={13} />{i.time ? `${i.time}〜${i.endTime}` : i.kind}</span>
-                    <span className="min-w-0 break-words">{i.title}</span>
-                    <span className="text-xs text-sub">{[!projectId && !i.projectRow && dir.projectName(i.project), i.task && TASK_STATUS[i.task.status]].filter(Boolean).join(' / ')}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
+      <ListFlow months={[...months].sort(([a], [b]) => a.localeCompare(b))} jump={jump} onMonth={onMonth} row={(d) => (
+        <div key={d} className="grid gap-2 px-4 py-3 sm:grid-cols-[6.5rem_1fr]">
+          <div className={cx('font-medium tabular-nums', d === today() && 'text-accent-ink')}>{fmtShort(d)}{d === today() && <span className="ml-1.5 text-xs">今日</span>}</div>
+          <ul className="min-w-0 space-y-2">
+            {byDay.get(d)!.map((i) => (
+              <li key={i.key}>
+                <button type="button" onClick={() => open(i)} className="flex w-full min-w-0 flex-wrap items-center gap-x-3 text-left hover:underline">
+                  <span className="flex w-28 shrink-0 items-center gap-1.5 text-xs text-sub"><i.icon size={13} />{i.time ? `${i.time}〜${i.endTime}` : i.kind}</span>
+                  <span className="min-w-0 break-words">{i.title}</span>
+                  <span className="text-xs text-sub">{[!projectId && !i.projectRow && dir.projectName(i.project), i.task && TASK_STATUS[i.task.status]].filter(Boolean).join(' / ')}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )} />
     )
   } else {
     const days = view === 'week' ? Array.from({ length: 7 }, (_, n) => addDays(week, n)) : [day]
@@ -162,13 +185,13 @@ export function CalendarView({ projectId }: { projectId?: string }) {
     body = (
       <div className="panel max-h-[72vh] overflow-auto">
         <div className={cx(view === 'week' && 'min-w-[760px]')}>
-          <div className="sticky top-0 z-10 border-b border-line bg-white">
+          <div className="sticky top-0 z-10 border-b border-line bg-surface">
             <div className="grid" style={cols}>
               <div className="self-end pb-1 text-center text-[10px] text-sub">終日</div>
               {days.map((d) => (
                 <div key={d} data-date={d} {...dropProps(d)} className="min-h-16 min-w-0 space-y-0.5 border-l border-line p-1">
-                  <button type="button" onClick={() => set({ view: 'day', date: d })} className={cx('mb-1 block w-full rounded-sm text-center text-xs leading-6', d === today() ? 'bg-navy-800 font-bold text-white' : 'text-sub')}>{fmtShort(d)}</button>
-                  {on(d).filter((i) => !i.time).map((i) => <Chip key={i.key} i={i} d={d} full={view === 'day'} />)}
+                  <button type="button" onClick={() => set({ view: 'day', date: d })} className={cx('mb-1 block w-full rounded-sm text-center text-xs leading-6', d === today() ? 'bg-accent font-bold text-on-accent' : 'text-sub')}>{fmtShort(d)}</button>
+                  {on(d).filter((i) => !i.time).map((i) => chip(i, d, view === 'day'))}
                 </div>
               ))}
             </div>
@@ -206,15 +229,15 @@ export function CalendarView({ projectId }: { projectId?: string }) {
         <IconButton icon={ChevronLeft} label="前へ" onClick={() => step(-1)} />
         <h2 className="min-w-28 text-center text-base font-bold tabular-nums">{heading}</h2>
         <IconButton icon={ChevronRight} label="次へ" onClick={() => step(1)} />
-        <Button small onClick={() => set({ date: today() })}>今日</Button>
+        <Button small onClick={() => goTo(today())}>今日</Button>
         <div className="flex w-full items-center justify-between gap-2 md:ml-auto md:w-auto">
-          <Tabs label="カレンダーの表示形式" value={view} items={{ month: '月', week: '週', day: '日', list: 'リスト' }} onChange={(v) => { localStorage.setItem(VIEW_KEY, v); set({ view: v }) }} />
-          <Button variant="primary" icon={Plus} onClick={() => setForm({ date: day })}>予定を追加</Button>
+          <Tabs label="カレンダーの表示形式" value={view} items={{ month: '月', week: '週', day: '日', list: 'リスト' }} onChange={(v) => { localStorage.setItem(VIEW_KEY, v); set({ view: v }); setJump({ date: day }) }} />
+          <Button variant="primary" icon={Plus} onClick={() => setForm({ date: flow && seen !== day.slice(0, 7) ? `${seen}-01` : day })}>予定を追加</Button>
         </div>
       </div>
       <div className="mb-3 grid grid-cols-2 gap-2 md:flex">
         {!projectId && <Select className={w} label="プロジェクト" empty="全プロジェクト" options={dir.projects} value={get('project')} onChange={(v) => set({ project: v })} />}
-        <Select className={w} label="分野" empty="全分野" options={[...FIELDS]} value={field} onChange={(v) => set({ field: v })} />
+        <Select className={w} label="分野" empty="全分野" options={dir.fields} value={field} onChange={(v) => set({ field: v })} />
         <Select className={w} label="担当者" empty="全担当者" options={projectId ? dir.membersOf(projectId) : dir.active} value={who} onChange={(v) => set({ who: v })} />
       </div>
       {body}
@@ -225,6 +248,75 @@ export function CalendarView({ projectId }: { projectId?: string }) {
       </div>
       {form && <EventForm {...form} projectId={projectId ?? get('project')} onClose={() => setForm(null)} />}
     </>
+  )
+}
+
+const monthName = (m: string) => `${Number(m.slice(0, 4))}年${Number(m.slice(5, 7))}月`
+const FLOW = 'panel relative h-[calc(100dvh-15.5rem)] min-h-[26rem] overflow-y-auto overscroll-contain'
+
+/** 週の行を全期間ぶんつなげて縦にスクロールする。行の高さをそろえ、見えている前後の行だけを描く。 */
+function MonthFlow({ range, jump, onMonth, cell }: { range: [number, number]; jump: { date: string }; onMonth: (m: string) => void; cell: (d: string) => ReactNode }) {
+  const H = 132
+  const box = useRef<HTMLDivElement>(null)
+  const start = startOfWeek(`${range[0]}-01-01`)
+  const weeks = Math.ceil(diffDays(start, `${range[1] + 1}-01-01`) / 7)
+  const [row, setRow] = useState(() => Math.floor(diffDays(start, jump.date) / 7))
+  const month = useRef('')
+  const read = () => {
+    const el = box.current!
+    const n = Math.floor(el.scrollTop / H)
+    setRow(n)
+    // 上端の行の次の週に含まれる月を「いま見ている月」とする
+    const m = addDays(start, (Math.round(el.scrollTop / H)) * 7 + 6).slice(0, 7)
+    if (m !== month.current) { month.current = m; onMonth(m) }
+  }
+  // 開いたとき、今日・前へ・次へを押したときに、その月の1日の週へ移動する
+  useLayoutEffect(() => {
+    box.current!.scrollTop = Math.floor(diffDays(start, `${jump.date.slice(0, 7)}-01`) / 7) * H
+    read()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump, start])
+  const from = Math.max(0, row - 4), to = Math.min(weeks, row + 14)
+  return (
+    <div className="panel overflow-hidden">
+      <div className="grid grid-cols-7 overflow-y-scroll border-b border-line bg-muted text-center text-xs text-sub [scrollbar-color:transparent_transparent]">{['日', '月', '火', '水', '木', '金', '土'].map((d) => <div key={d} className="py-1.5">{d}</div>)}</div>
+      <div ref={box} data-flow onScroll={read} tabIndex={0} role="region" aria-label="月のカレンダー" className={cx(FLOW, 'rounded-none! border-0! overflow-y-scroll!')}>
+        <div className="relative" style={{ height: weeks * H }}>
+          <div className="absolute inset-x-0 grid grid-cols-7" style={{ top: from * H, gridAutoRows: H }}>
+            {Array.from({ length: (to - from) * 7 }, (_, n) => cell(addDays(start, from * 7 + n)))}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** 予定のある日を、全期間ぶん月ごとにつなげて並べる */
+function ListFlow({ months, jump, onMonth, row }: { months: [string, string[]][]; jump: { date: string }; onMonth: (m: string) => void; row: (d: string) => ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const month = useRef('')
+  const read = () => {
+    const el = box.current!
+    const heads = [...el.querySelectorAll<HTMLElement>('section')]
+    const m = (heads.findLast((x) => x.offsetTop <= el.scrollTop + 8) ?? heads[0])?.dataset.month
+    if (m && m !== month.current) { month.current = m; onMonth(m) }
+  }
+  useLayoutEffect(() => {
+    const el = box.current!
+    const target = [...el.querySelectorAll<HTMLElement>('section')].find((x) => x.dataset.month! >= jump.date.slice(0, 7))
+    el.scrollTop = target?.offsetTop ?? el.scrollHeight
+    read()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump])
+  return (
+    <div ref={box} data-flow onScroll={read} tabIndex={0} role="region" aria-label="予定のリスト" className={FLOW}>
+      {months.map(([m, days]) => (
+        <section key={m} data-month={m} className="last:min-h-full">
+          <h3 className="sticky top-0 z-10 border-y border-line bg-muted px-4 py-1.5 text-sm font-bold">{monthName(m)}</h3>
+          {days.length ? <div className="divide-y divide-line">{days.map(row)}</div> : <Empty>この月の予定はありません。</Empty>}
+        </section>
+      ))}
+    </div>
   )
 }
 
@@ -264,11 +356,11 @@ function EventForm({ event: e, date, time, projectId, onClose }: { event?: Calen
       <fieldset disabled={!can} className="grid grid-cols-2 gap-4">
         <Field label="予定名" required className="col-span-2"><input className="input" required maxLength={200} autoFocus value={f.title} onChange={(x) => set({ title: x.target.value })} /></Field>
         <Field label="種類"><Select value={f.type} options={EVENT_TYPE} onChange={(v) => set({ type: v })} /></Field>
-        <Field label="分野"><Select value={f.field_id} empty="指定なし" options={[...FIELDS]} onChange={(v) => set({ field_id: v })} /></Field>
+        <Field label="分野"><Select value={f.field_id} empty="指定なし" options={dir.fields} onChange={(v) => set({ field_id: v })} /></Field>
         <Field label="プロジェクト" className="col-span-2">
           <Select value={f.project_id} disabled={Boolean(e)} empty={dir.me.admin || e ? 'スタジオ全体' : '選択してください'} options={dir.projects} onChange={(v) => set({ project_id: v, attendee_ids: [] })} />
         </Field>
-        <label className="col-span-2 flex items-center gap-2"><input type="checkbox" className="size-4 accent-navy-800" checked={f.all_day} onChange={(x) => set({ all_day: x.target.checked })} />終日</label>
+        <label className="col-span-2 flex items-center gap-2"><input type="checkbox" className="size-4 accent-(--accent)" checked={f.all_day} onChange={(x) => set({ all_day: x.target.checked })} />終日</label>
         <Field label="開始日" required><input type="date" required className="input" value={f.from} onChange={(x) => set({ from: x.target.value, to: x.target.value > f.to ? x.target.value : f.to })} /></Field>
         {!f.all_day && <Field label="開始時刻" required><input type="time" required className="input" value={f.t1} onChange={(x) => set({ t1: x.target.value })} /></Field>}
         <Field label="終了日" required><input type="date" required className="input" min={f.from} value={f.to} onChange={(x) => set({ to: x.target.value })} /></Field>
@@ -276,9 +368,10 @@ function EventForm({ event: e, date, time, projectId, onClose }: { event?: Calen
         <div className="col-span-2">
           <div className="mb-1 text-xs font-medium text-sub">参加者</div>
           <CheckList label="参加者" value={f.attendee_ids} onChange={(v) => set({ attendee_ids: v })}
-            options={f.project_id ? dir.membersOf(f.project_id) : dir.active.map((p) => ({ id: p.id, name: p.name, note: p.member_fields.map((m) => fieldName(m.field_id)).join('・') }))} />
+            options={f.project_id ? dir.membersOf(f.project_id) : dir.active.map((p) => ({ id: p.id, name: p.name, note: p.member_fields.map((m) => dir.fieldName(m.field_id)).join('・') }))} />
         </div>
         <Field label="詳細" className="col-span-2"><textarea className="input min-h-20" maxLength={10000} value={f.description} onChange={(x) => set({ description: x.target.value })} /></Field>
+        <div className="col-span-2 -mt-3 empty:hidden"><LinksIn text={f.description} /></div>
       </fieldset>
     </Modal>
   )

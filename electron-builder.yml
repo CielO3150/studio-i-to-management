@@ -1,5 +1,6 @@
 appId: internal.studio.management
-productName: スタジオ業務管理
+# インストール先のフォルダ名と「アプリと機能」の表示に使う名前
+productName: I-TO Software
 artifactName: studio-management-setup-${version}.${ext}
 copyright: ""
 directories:
@@ -15,10 +16,13 @@ win:
     - target: nsis
       arch: [x64]
 nsis:
-  oneClick: true
+  # 保存先を選ぶ画面を出し、選んだ場所に「I-TO Software」フォルダを作る(build/installer.nsh)
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  include: build/installer.nsh
   perMachine: false
   createDesktopShortcut: true
-  shortcutName: スタジオ業務管理
+  shortcutName: I-TO
   installerLanguages: [ja_JP, en_US]
   language: "1041"
 # 更新ファイルの配布先。公開リポジトリの Releases を使う。

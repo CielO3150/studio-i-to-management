@@ -14,7 +14,7 @@
 
 ### データベース
 
-新しいプロジェクトに作る場合は、`supabase/migrations/` の4つのファイルを番号順に、SQL Editor で実行します。コマンドを使う場合は次のとおりです。
+新しいプロジェクトに作る場合は、`supabase/migrations/` の5つのファイルを番号順に、SQL Editor で実行します。コマンドを使う場合は次のとおりです。
 
 ```sh
 npx supabase login

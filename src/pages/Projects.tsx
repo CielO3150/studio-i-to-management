@@ -5,21 +5,23 @@ import { Link, Outlet, useNavigate, useParams } from 'react-router'
 import { useDirectory } from '../auth'
 import { ActivityList } from '../components/activity'
 import { CalendarView } from '../components/calendar'
+import { LinkText } from '../components/text'
 import { Gantt, isOverdue, TaskBoard, TaskForm, TaskRows } from '../components/tasks'
-import { Button, CheckList, cx, Empty, Field, LoadError, Loading, Modal, PageHeader, Panel, Progress, ProjectStatusTag, Select, useAction, useFeedback } from '../components/ui'
-import { useEvents, useImageUrl, useProfiles, useProjects, useProposals, useTasks } from '../lib/data'
+import { Avatar, Button, CheckList, cx, Empty, Field, LoadError, Loading, Modal, PageHeader, Panel, Progress, ProjectStatusTag, Select, useAction, useFeedback } from '../components/ui'
+import { useEvents, useFields, useImageUrl, useProfiles, useProjects, useProposals, useSpecs, useTasks } from '../lib/data'
 import { addDays, dateOf, fmtDate, fmtDateTime, fmtShort, timeOf, today } from '../lib/date'
-import { FIELDS, fieldName, PROJECT_STATUS } from '../lib/labels'
+import { PROJECT_STATUS } from '../lib/labels'
 import { shrinkImage } from '../lib/files'
 import { AppError, rpc, supabase } from '../lib/supabase'
 import type { Project, ProjectRole, ProjectStatus } from '../lib/types'
 import { FieldProgress } from './Home'
 import { ProposalTable } from './Proposals'
+import { SpecTable } from './Specs'
 
 function Cover({ project, className }: { project: Project; className?: string }) {
   const url = useImageUrl(project.image_path)
   return (
-    <div className={cx('flex items-center justify-center overflow-hidden bg-navy-50 text-navy-400', className)}>
+    <div className={cx('flex items-center justify-center overflow-hidden bg-accent-soft text-sub', className)}>
       {url ? <img src={url} alt={`${project.name}の画像`} className="size-full object-cover" /> : <ImageIcon size={28} strokeWidth={1.5} aria-label="画像なし" />}
     </div>
   )
@@ -48,7 +50,7 @@ export function Projects() {
           const list = tasks.filter((t) => t.project_id === p.id)
           const leads = p.project_members.filter((m) => m.role === 'lead').map((m) => person(m.profile_id))
           return (
-            <li key={p.id} className="panel overflow-hidden transition-colors hover:border-navy-400">
+            <li key={p.id} className="panel overflow-hidden transition-colors hover:border-accent-ink">
               <Link to={`/projects/${p.id}`} className="flex h-full flex-col">
                 <Cover project={p} className="aspect-[16/7] border-b border-line" />
                 <div className="flex flex-1 flex-col p-4">
@@ -76,6 +78,7 @@ export function Projects() {
 function ProjectForm({ project: p, onClose, onSaved }: { project?: Project; onClose: () => void; onSaved?: (id: string) => void }) {
   const qc = useQueryClient()
   const profiles = useProfiles().data ?? []
+  const { fieldName } = useFields()
   const [run, busy] = useAction()
   const [file, setFile] = useState<File | null>(null)
   const [dropImage, setDropImage] = useState(false)
@@ -124,7 +127,7 @@ function ProjectForm({ project: p, onClose, onSaved }: { project?: Project; onCl
         </Field>
         <Field label="開始日"><input type="date" className="input" max={f.release_date || undefined} value={f.start_date} onChange={(e) => set({ start_date: e.target.value })} /></Field>
         <Field label="リリース予定日"><input type="date" className="input" min={f.start_date || undefined} value={f.release_date} onChange={(e) => set({ release_date: e.target.value })} /></Field>
-        {p?.image_path && <label className="flex items-center gap-2 md:col-span-2"><input type="checkbox" className="size-4 accent-navy-800" checked={dropImage} onChange={(e) => setDropImage(e.target.checked)} />いまの画像を削除する</label>}
+        {p?.image_path && <label className="flex items-center gap-2 md:col-span-2"><input type="checkbox" className="size-4 accent-(--accent)" checked={dropImage} onChange={(e) => setDropImage(e.target.checked)} />いまの画像を削除する</label>}
         <div>
           <div className="mb-1 text-xs font-medium text-sub">参加メンバー</div>
           <CheckList label="参加メンバー" options={people} value={ids} empty="メンバーがいません" onChange={(v) => set({ members: Object.fromEntries(v.map((id) => [id, f.members[id] ?? 'member'])) })} />
@@ -156,7 +159,7 @@ const useProject = () => {
 
 export function ProjectHome() {
   const p = useProject()
-  const { me, person, canManage } = useDirectory()
+  const { me, person, profileOf, canManage } = useDirectory()
   const qc = useQueryClient()
   const nav = useNavigate()
   const { confirm } = useFeedback()
@@ -166,12 +169,13 @@ export function ProjectHome() {
   const tasks = (useTasks().data ?? []).filter((t) => t.project_id === p.id)
   const events = (useEvents().data ?? []).filter((e) => e.project_id === p.id && dateOf(e.ends_at) >= today()).slice(0, 5)
   const proposals = (useProposals().data ?? []).filter((x) => x.project_id === p.id)
+  const specs = (useSpecs().data ?? []).filter((x) => x.project_id === p.id).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
   const byDue = [...tasks].filter((t) => t.status !== 'done').sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'))
   const soon = byDue.filter((t) => t.due_date && t.due_date <= addDays(today(), 7))
   const done = tasks.length - byDue.length
   const base = `/projects/${p.id}`
   const remove = async () => {
-    if (!(await confirm({ title: 'プロジェクトを削除しますか？', ok: '削除', danger: true, body: `「${p.name}」と、中のタスク${tasks.length}件・企画書・予定が全員から見えなくなります。ゴミ箱から復元できます。` }))) return
+    if (!(await confirm({ title: 'プロジェクトを削除しますか？', ok: '削除', danger: true, body: `「${p.name}」と、中のタスク${tasks.length}件・仕様書・企画書・予定が全員から見えなくなります。ゴミ箱から復元できます。` }))) return
     if (await run(() => rpc('delete_project', { p_id: p.id }), 'プロジェクトを削除しました。')) { void nav('/projects'); await qc.invalidateQueries() }
   }
   return (
@@ -186,7 +190,7 @@ export function ProjectHome() {
           <section className="panel grid overflow-hidden md:grid-cols-[17rem_1fr]">
             <Cover project={p} className="min-h-40" />
             <div className="p-4">
-              <p className="break-words whitespace-pre-wrap">{p.summary || <span className="text-sub">ゲーム概要は未入力です。</span>}</p>
+              <p className="break-words whitespace-pre-wrap">{p.summary ? <LinkText>{p.summary}</LinkText> : <span className="text-sub">ゲーム概要は未入力です。</span>}</p>
               <dl className="mt-4 grid grid-cols-[7rem_1fr] gap-y-1 text-sm">
                 <dt className="text-sub">責任者</dt><dd>{p.project_members.filter((m) => m.role === 'lead').map((m) => person(m.profile_id)).join('、') || '未設定'}</dd>
                 <dt className="text-sub">開始日</dt><dd className="tabular-nums">{fmtDate(p.start_date)}</dd>
@@ -197,6 +201,7 @@ export function ProjectHome() {
           </section>
           <Panel title="期限が近いタスク" flush><TaskRows tasks={soon.slice(0, 6)} empty="7日以内に締め切りを迎えるタスクはありません。" /></Panel>
           <Panel title={`未完了のタスク（${byDue.length}件）`} action={<Link className="link text-xs" to={`${base}/dependencies`}>工程表を見る</Link>} flush><TaskRows tasks={byDue.slice(0, 10)} empty="未完了のタスクはありません。" /></Panel>
+          <Panel title="仕様書" action={<Link className="link text-xs" to={`${base}/specs`}>すべて見る</Link>} flush><SpecTable rows={specs.slice(0, 5)} empty="仕様書はまだありません。" /></Panel>
           <Panel title="関連企画書" action={<Link className="link text-xs" to={`${base}/proposals`}>すべて見る</Link>} flush><ProposalTable rows={proposals.slice(0, 5)} empty="このプロジェクトの企画書はまだありません。" /></Panel>
         </div>
         <div className="min-w-0 space-y-5">
@@ -209,7 +214,7 @@ export function ProjectHome() {
             {!events.length ? <Empty>今後の予定はありません。</Empty> : <ul className="divide-y divide-line">{events.map((e) => <li key={e.id} className="flex gap-3 px-4 py-2"><span className="w-28 shrink-0 text-xs leading-6 text-sub tabular-nums">{fmtShort(dateOf(e.starts_at))} {!e.all_day && timeOf(e.starts_at)}</span><span className="min-w-0 break-words">{e.title}</span></li>)}</ul>}
           </Panel>
           <Panel title={`参加メンバー（${p.project_members.length}人）`} flush>
-            {!p.project_members.length ? <Empty>参加メンバーはまだいません。</Empty> : <ul className="divide-y divide-line">{p.project_members.map((m) => <li key={m.profile_id}><Link to={`/members/${m.profile_id}`} className="flex justify-between gap-3 px-4 py-2 hover:bg-gray-50"><span className="truncate">{person(m.profile_id)}</span><span className="text-xs text-sub">{m.role === 'lead' ? '責任者' : 'メンバー'}</span></Link></li>)}</ul>}
+            {!p.project_members.length ? <Empty>参加メンバーはまだいません。</Empty> : <ul className="divide-y divide-line">{p.project_members.map((m) => <li key={m.profile_id}><Link to={`/members/${m.profile_id}`} className="flex justify-between gap-3 px-4 py-2 hover:bg-muted"><span className="flex min-w-0 items-center gap-2"><Avatar profile={profileOf(m.profile_id)} size={26} /><span className="truncate">{person(m.profile_id)}</span></span><span className="self-center text-xs text-sub">{m.role === 'lead' ? '責任者' : 'メンバー'}</span></Link></li>)}</ul>}
           </Panel>
           <Panel title="最近の活動" action={<Link className="link text-xs" to={`${base}/activity`}>すべて見る</Link>} flush><ActivityList filter={{ project: p.id }} size={8} compact /></Panel>
         </div>
@@ -224,12 +229,14 @@ export function ProjectTodo() {
   const p = useProject()
   const { fieldId } = useParams()
   const tasks = (useTasks().data ?? []).filter((t) => t.project_id === p.id && t.field_id === fieldId)
-  if (!FIELDS.some((f) => f.id === fieldId)) return <div className="panel"><Empty>この分野はありません。</Empty></div>
+  const { fields, fieldName, loaded } = useFields()
+  if (!loaded) return <Loading />
+  if (!fields.some((f) => f.id === fieldId)) return <div className="panel"><Empty>この分野はありません。</Empty></div>
   return (
     <>
       <PageHeader title={`${fieldName(fieldId!)}のToDo`} sub={p.name}><div className="w-56"><Progress done={tasks.filter((t) => t.status === 'done').length} total={tasks.length} /></div></PageHeader>
       <nav aria-label="分野の切り替え" className="mb-4 flex gap-1 overflow-x-auto border-b border-line lg:hidden">
-        {FIELDS.map((f) => <Link key={f.id} to={`/projects/${p.id}/todo/${f.id}`} aria-current={f.id === fieldId ? 'page' : undefined} className={cx('px-3 py-2 text-sm whitespace-nowrap', f.id === fieldId ? 'border-b-2 border-navy-800 font-bold' : 'text-sub')}>{f.name}</Link>)}
+        {fields.map((f) => <Link key={f.id} to={`/projects/${p.id}/todo/${f.id}`} aria-current={f.id === fieldId ? 'page' : undefined} className={cx('px-3 py-2 text-sm whitespace-nowrap', f.id === fieldId ? 'border-b-2 border-accent-ink font-bold' : 'text-sub')}>{f.name}</Link>)}
       </nav>
       <TaskBoard key={fieldId} projectId={p.id} fieldId={fieldId} />
     </>
@@ -244,7 +251,7 @@ export function ProjectDependencies() {
   return (
     <>
       <PageHeader title="依存関係と工程表" sub={p.name}>
-        <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-navy-800" checked={only} onChange={(e) => setOnly(e.target.checked)} />依存関係があるタスクだけ表示</label>
+        <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-(--accent)" checked={only} onChange={(e) => setOnly(e.target.checked)} />依存関係があるタスクだけ表示</label>
       </PageHeader>
       <Panel flush><Gantt tasks={only ? linked : tasks} /></Panel>
       <Panel title="前提タスクの一覧" className="mt-5" flush>

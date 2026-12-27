@@ -14,10 +14,12 @@ export interface Profile {
   title: string
   role: Role
   status: AccountStatus
+  avatar_path: string | null
   version: number
   created_at: string
   member_fields: { field_id: string }[]
 }
+export interface FieldRow { id: string; name: string }
 export interface Project {
   id: string
   name: string
@@ -80,13 +82,29 @@ export interface ProposalDetail extends Proposal {
   proposal_versions: { id: string; version_no: number; title: string; content: ProposalContent; edited_by: string | null; created_at: string }[]
   proposal_reviews: { id: string; reviewer_id: string | null; action: ProposalStatus; comment: string; created_at: string }[]
 }
+export interface SpecFile { path: string; name: string; size: number }
+export interface Spec {
+  id: string
+  project_id: string
+  title: string
+  files: SpecFile[]
+  version: number
+  created_by: string | null
+  updated_by: string | null
+  created_at: string
+  updated_at: string
+}
+export interface SpecDetail extends Spec {
+  body: string
+  spec_versions: { id: string; version_no: number; title: string; body: string; edited_by: string | null; created_at: string }[]
+}
 export interface Notification {
   id: string
   type: string
   title: string
   body: string
   task_id: string | null
-  proposal_id: string | null
+  event_id: string | null
   project_id: string | null
   read_at: string | null
   created_at: string
@@ -98,7 +116,7 @@ export interface Activity {
   actor_name: string
   project_id: string | null
   project_name: string | null
-  entity_type: 'task' | 'proposal' | 'project' | 'member' | 'event' | 'system'
+  entity_type: 'task' | 'proposal' | 'project' | 'member' | 'event' | 'spec' | 'field' | 'system'
   entity_id: string | null
   entity_label: string
   action: string

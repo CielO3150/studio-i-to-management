@@ -6,6 +6,7 @@ import { MeProvider, useMe, useSession } from './auth'
 import { FeedbackProvider, Loading } from './components/ui'
 import './index.css'
 import { configured } from './lib/supabase'
+import { startDisplay } from './lib/theme'
 import { FirstPassword, Login } from './pages/Auth'
 import { router } from './router'
 
@@ -22,6 +23,14 @@ function App() {
   if (!session) return <Login />
   return <MeProvider key={session.user.id} userId={session.user.id}><Gate /></MeProvider>
 }
+
+startDisplay()
+// 起動時のアイコンを見せてから、画面に切り替える
+const splash = document.getElementById('splash')!
+setTimeout(() => {
+  splash.classList.add('out')
+  setTimeout(() => splash.remove(), 800)
+}, 1400)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

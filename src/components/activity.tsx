@@ -7,7 +7,7 @@ import { Button, Empty, LoadError, Loading } from './ui'
 
 const linkOf = (a: Activity) => {
   if (!a.entity_id || a.action === 'purged' || a.action === 'deleted') return null
-  return { task: `/tasks/${a.entity_id}`, proposal: `/proposals/${a.entity_id}`, project: `/projects/${a.entity_id}`, member: `/members/${a.entity_id}`, event: null, system: null }[a.entity_type]
+  return { task: `/tasks/${a.entity_id}`, proposal: `/proposals/${a.entity_id}`, project: `/projects/${a.entity_id}`, member: `/members/${a.entity_id}`, event: null, spec: `/projects/${a.project_id}/specs/${a.entity_id}`, field: null, system: null }[a.entity_type]
 }
 function Changes({ a }: { a: Activity }) {
   if (['created', 'deleted'].includes(a.action) && a.entity_type !== 'member') return null

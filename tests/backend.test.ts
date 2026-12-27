@@ -314,9 +314,7 @@ describe('企画書', () => {
     await admin.rpc('review_proposal', { p_id: p, p_version: 6, p_action: 'approved', p_comment: '' })
     expect((await row(a, 'proposals', p)).status).toBe('approved')
     expect((await ok<any[]>(a.from('proposal_versions').select('*').eq('proposal_id', p))).length).toBe(3)
-    const mine = await ok<any[]>(a.from('notifications').select('*').eq('proposal_id', p))
-    expect(mine.map((n) => n.type).sort()).toEqual(['proposal_approved', 'proposal_revision_requested'])
-    expect((await ok<any[]>(admin.from('notifications').select('*').eq('proposal_id', p))).length).toBe(2)
+    expect(await ok<any[]>(a.from('notifications').select('*').eq('proposal_id', p))).toEqual([]) // 企画書は通知しない
     await denied(a.rpc('delete_proposal', { p_id: p }), 'PT403')
   })
   it('新規企画は作成者と代表者だけに見え、未知の項目は拒否する', async () => {
@@ -352,6 +350,124 @@ describe('通知', () => {
   })
 })
 
+describe('予定の通知', () => {
+  const at = (add: number, h: number) => new Date(Date.now() + 9 * 3600e3 + add * 86400e3).toISOString().slice(0, 10) + `T${String(h).padStart(2, '0')}:00:00+09:00`
+  const save = (c: SupabaseClient, data: object, i: string | null = null, v: number | null = null) => ok<any>(c.rpc('save_event', { p_id: i, p_version: v, p_data: data }))
+  const of = async (c: SupabaseClient, e: string) => (await ok<any[]>(c.from('notifications').select('type,body').eq('event_id', e).order('created_at'))).map((n) => n.type)
+  it('参加者だけに、追加・変更・取り消しを知らせる', async () => {
+    const e = await save(lead, { project_id: P1, title: '収録', all_day: false, starts_at: at(5, 10), ends_at: at(5, 11), attendee_ids: [id.a, id.lead] })
+    expect(await of(a, e.id)).toEqual(['event_added'])
+    expect(await of(lead, e.id)).toEqual([])
+    expect(await of(b, e.id)).toEqual([])
+    await save(lead, { starts_at: at(6, 10), ends_at: at(6, 11) }, e.id, 1)
+    await save(lead, { attendee_ids: [id.a, id.lead] }, e.id, 2) // 変わっていなければ知らせない
+    expect(await of(a, e.id)).toEqual(['event_added', 'event_updated'])
+    await ok(lead.rpc('delete_event', { p_id: e.id }))
+    expect(await of(a, e.id)).toEqual(['event_added', 'event_updated', 'event_deleted'])
+  })
+  it('参加者を選ばない予定は参加メンバー全員に知らせ、終わった予定は知らせない', async () => {
+    const all = await save(lead, { project_id: P1, title: '定例', starts_at: at(4, 0), ends_at: at(4, 23) })
+    expect(await of(a, all.id)).toEqual(['event_added'])
+    expect(await of(b, all.id)).toEqual([])
+    const past = await save(lead, { project_id: P1, title: '先月の会議', starts_at: at(-30, 0), ends_at: at(-30, 23) })
+    expect(await of(a, past.id)).toEqual([])
+  })
+  it('翌日の予定は1回だけ知らせる', async () => {
+    const e = await save(lead, { project_id: P1, title: '明日の会議', starts_at: at(1, 0), ends_at: at(1, 23), attendee_ids: [id.a] })
+    await a.rpc('check_due_notifications'); await a.rpc('check_due_notifications'); await b.rpc('check_due_notifications')
+    expect(await of(a, e.id)).toEqual(['event_added', 'event_soon'])
+    expect(await of(b, e.id)).toEqual([])
+  })
+  it('タスクと予定のほかは通知しない', async () => {
+    const p = await ok<any>(a.rpc('save_proposal', { p_id: null, p_version: null, p_data: { project_id: P1, title: '通知しない企画' } }))
+    await ok(a.rpc('submit_proposal', { p_id: p.id, p_version: p.version, p_submit: true }))
+    for (const u of [id.a, id.b, id.lead, id.owner]) {
+      const { data } = await service.from('notifications').select('type').eq('profile_id', u)
+      expect(data!.filter((n) => !/^(task|event)_/.test(n.type))).toEqual([])
+    }
+    // 1.0.0 で作られた企画書の通知は表示されない
+    await service.from('notifications').insert({ profile_id: id.a, type: 'proposal_approved', title: '旧' })
+    expect((await ok<any[]>(a.from('notifications').select('type').eq('title', '旧'))).length).toBe(0)
+  })
+})
+
+describe('担当分野', () => {
+  const add = (c: SupabaseClient, name: string, i: string | null = null) => c.rpc('save_field', { p_id: i, p_name: name })
+  it('代表者だけが追加・変更・削除でき、追加した分野でタスクを作れる', async () => {
+    await denied(add(a, '勝手な分野'), 'PT403')
+    await denied(a.rpc('delete_field', { p_id: 'design' }), 'PT403')
+    const f = await ok<string>(add(admin, `実装${run}`))
+    expect((await ok<any[]>(b.from('fields').select('name').eq('id', f)))[0].name).toBe(`実装${run}`)
+    await denied(add(admin, ` 実装${run} `), 'PT422')
+    await denied(add(admin, '　'.trim()), 'PT422')
+    await ok(admin.rpc('update_member', { p_id: id.a, p_version: (await row(admin, 'profiles', id.a)).version, p_data: { field_ids: ['design', f] } }))
+    const t = await newTask(a, P1, '実装タスク', { field_id: f })
+    await denied(admin.rpc('delete_field', { p_id: f }), 'PT422')
+    await add(admin, `開発${run}`, f)
+    await task(a, { field_id: 'design' }, t, 1)
+    await ok(admin.rpc('delete_field', { p_id: f }))
+    expect((await ok<any[]>(a.from('member_fields').select('field_id').eq('profile_id', id.a))).map((x) => x.field_id)).toEqual(['design'])
+  })
+})
+
+describe('本人の設定', () => {
+  const png = () => new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')], { type: 'image/png' })
+  it('アイコンは自分のものだけ変更できる', async () => {
+    const mine = `${id.a}/${crypto.randomUUID()}.png`
+    expect((await a.storage.from('avatars').upload(mine, png())).error).toBeNull()
+    expect((await b.storage.from('avatars').upload(`${id.a}/${crypto.randomUUID()}.png`, png())).error).toBeTruthy()
+    await denied(b.rpc('set_my_avatar', { p_path: mine }), 'PT422')
+    await ok(a.rpc('set_my_avatar', { p_path: mine }))
+    expect((await row(b, 'profiles', id.a)).avatar_path).toBe(mine)
+    expect((await b.storage.from('avatars').createSignedUrl(mine, 60)).data?.signedUrl).toBeTruthy()
+    await b.storage.from('avatars').remove([mine])
+    expect((await a.storage.from('avatars').download(mine)).error).toBeNull()
+    expect((await a.storage.from('avatars').upload(`${id.a}/x.html`, new Blob(['<script>'], { type: 'text/html' }))).error).toBeTruthy()
+  })
+  it('明暗と色は本人だけが保存でき、色の形式を確認する', async () => {
+    await ok(a.rpc('save_my_display', { p_theme: 'dark', p_accent: '#D9B44A' }))
+    expect((await ok<any[]>(a.from('member_accounts').select('theme,accent')))).toEqual([{ theme: 'dark', accent: '#d9b44a' }])
+    await denied(a.rpc('save_my_display', { p_theme: 'dark', p_accent: 'red;' }), '23514')
+    await denied(a.from('member_accounts').update({ theme: 'light' }).eq('profile_id', id.b), '42501')
+  })
+})
+
+describe('仕様書', () => {
+  const save = (c: SupabaseClient, data: object, i: string | null = null, v: number | null = null) => c.rpc('save_spec', { p_id: i, p_version: v, p_data: data })
+  it('参加メンバーが作成・編集でき、参加していない人には見えない', async () => {
+    const s = await ok<any>(save(a, { project_id: P1, title: '戦闘仕様', body: '# 概要' }))
+    expect((await row(lead, 'specs', s.id)).title).toBe('戦闘仕様')
+    expect(await row(b, 'specs', s.id)).toBeNull()
+    await denied(save(b, { project_id: P1, title: 'x' }), 'PT403')
+    await denied(save(b, { title: 'x' }, s.id, 1), 'PT404')
+    await ok(save(lead, { body: '# 概要\n変更' }, s.id, 1))
+    await denied(save(a, { body: '古い版' }, s.id, 1), 'PT409')
+    expect((await ok<any[]>(a.from('spec_versions').select('version_no').eq('spec_id', s.id))).length).toBe(2)
+    expect(await ok<any[]>(b.from('spec_versions').select('id').eq('spec_id', s.id))).toEqual([])
+    await denied(a.from('specs').update({ title: 'x' }).eq('id', s.id), '42501')
+    const other = await ok<any>(save(lead, { project_id: P1, title: '責任者の仕様' }))
+    await denied(a.rpc('delete_spec', { p_id: other.id }), 'PT403')
+    await ok(a.rpc('delete_spec', { p_id: s.id }))
+    expect(await row(a, 'specs', s.id)).toBeNull()
+    await ok(admin.rpc('restore_item', { p_type: 'spec', p_id: s.id }))
+    expect((await row(a, 'specs', s.id)).title).toBe('戦闘仕様')
+  })
+  it('添付は参加者だけが扱え、使用中のファイルは消せない', async () => {
+    const path = `${P1}/${crypto.randomUUID()}.txt`
+    const files = (c: SupabaseClient) => c.storage.from('spec-files')
+    expect((await files(b).upload(path, 'x')).error).toBeTruthy()
+    expect((await files(a).upload(path, '本文')).error).toBeNull()
+    expect((await files(b).download(path)).error).toBeTruthy()
+    await denied(save(a, { project_id: P1, title: '不正', files: [{ path: `${P2}/a.txt`, name: 'a', size: 1 }] }), 'PT422')
+    const s = await ok<any>(save(a, { project_id: P1, title: '添付つき', files: [{ path, name: '仕様.txt', size: 6 }] }))
+    await files(a).remove([path])
+    expect(await (await files(lead).download(path)).data!.text()).toBe('本文')
+    await ok(save(a, { files: [] }, s.id, 1))
+    await files(a).remove([path])
+    expect((await files(a).download(path)).error).toBeTruthy()
+  })
+})
+
 describe('リアルタイム', () => {
   const join = (c: SupabaseClient, topic: string, got: any[] = []) =>
     new Promise<string>((resolve) => {
@@ -380,6 +496,9 @@ describe('バックアップ', () => {
     expect(JSON.stringify(backup)).not.toMatch(/encrypted_password/)
     await task(a, { title: '変わった' }, y, 1)
     await admin.rpc('delete_task', { p_id: x }); await admin.rpc('purge_item', { p_type: 'task', p_id: x })
+    const spec = (await ok<any[]>(a.from('specs').select('id,title').limit(1)))[0]
+    expect(backup.tables.specs.length).toBeGreaterThan(0)
+    await admin.rpc('delete_spec', { p_id: spec.id }); await ok(admin.rpc('purge_item', { p_type: 'spec', p_id: spec.id }))
     const later = await newTask(a, P1, '後から追加')
     await ok(admin.rpc('import_backup', { p_backup: backup }))
     expect((await row(a, 'tasks', x)).title).toBe('復元前提')
@@ -387,6 +506,12 @@ describe('バックアップ', () => {
     expect((await ok<any[]>(a.from('task_dependencies').select('*').eq('task_id', y))).length).toBe(1)
     expect((await ok<any[]>(a.from('task_assignees').select('*').eq('task_id', y))).length).toBe(1)
     expect((await row(a, 'tasks', later)).title).toBe('後から追加')
+    expect((await row(a, 'specs', spec.id)).title).toBe(spec.title)
+    // 1.0.0 で保存したバックアップ(仕様書がない)も復元できる
+    const { specs, spec_versions, ...tables } = backup.tables
+    expect(spec_versions.length).toBeGreaterThanOrEqual(specs.length)
+    await ok(admin.rpc('import_backup', { p_backup: { ...backup, tables } }))
+    expect((await row(a, 'specs', spec.id)).title).toBe(spec.title)
     await denied(admin.rpc('import_backup', { p_backup: { format: 'x' } }), 'PT422')
   })
   it('プロジェクトを削除すると参加者から見えなくなり、復元できる', async () => {

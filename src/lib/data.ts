@@ -2,7 +2,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { supabase, toAppError, rpc } from './supabase'
-import type { Activity, CalendarEvent, Notification, Profile, Project, Proposal, ProposalDetail, Role, Task } from './types'
+import type { Activity, CalendarEvent, FieldRow, Notification, Profile, Project, Proposal, ProposalDetail, Role, Spec, SpecDetail, Task } from './types'
 
 type Res<T> = { data: T | null; error: { code?: string; message?: string } | null }
 async function must<T>(q: PromiseLike<Res<T>>): Promise<T> {
@@ -25,19 +25,29 @@ const TASK_COLUMNS =
   'assignees:task_assignees(profile_id),deps:task_dependencies!task_dependencies_task_id_project_id_fkey(depends_on_id)'
 const EVENT_COLUMNS =
   'id,project_id,field_id,type,title,description,all_day,starts_at,ends_at,version,created_by,event_attendees(profile_id)'
+const SPEC_COLUMNS = 'id,project_id,title,files,version,created_by,updated_by,created_at,updated_at'
 const PROPOSAL_COLUMNS = 'id,project_id,title,status,version,created_by,created_at,updated_at'
 const PROJECT_COLUMNS =
   'id,name,summary,genre,platforms,image_path,status,start_date,release_date,version,created_at,updated_at,project_members(profile_id,role)'
 
 const taskRows = () => supabase.from('tasks').select(TASK_COLUMNS).is('deleted_at', null)
 const eventRows = () => supabase.from('events').select(EVENT_COLUMNS).is('deleted_at', null)
+const specRows = () => supabase.from('specs').select(SPEC_COLUMNS).is('deleted_at', null)
 const proposalRows = () => supabase.from('proposals').select(PROPOSAL_COLUMNS).is('deleted_at', null)
 
+export const PROFILE_COLUMNS = 'id,name,title,role,status,avatar_path,version,created_at,member_fields(field_id)'
+const NO_FIELDS: FieldRow[] = []
+/** 担当分野。代表者が設定画面で追加・変更できる。 */
+export function useFields() {
+  const q = useQuery({ queryKey: ['fields'], queryFn: () => must<FieldRow[]>(supabase.from('fields').select('id,name').order('sort_order').order('id')) })
+  const fields = q.data ?? NO_FIELDS
+  return { fields, loaded: q.isSuccess, fieldName: (id: string | null) => fields.find((f) => f.id === id)?.name ?? '' }
+}
 export const useProfiles = () =>
   useQuery({
     queryKey: ['profiles'],
     queryFn: () => all<Profile>((a, b) =>
-      supabase.from('profiles').select('id,name,title,role,status,version,created_at,member_fields(field_id)').order('created_at').order('id').range(a, b)),
+      supabase.from('profiles').select(PROFILE_COLUMNS).order('created_at').order('id').range(a, b)),
   })
 export const useProjects = () =>
   useQuery({
@@ -70,11 +80,21 @@ export const useProposal = (id: string) =>
         .order('created_at', { referencedTable: 'proposal_reviews', ascending: false })
         .maybeSingle() as unknown as PromiseLike<Res<ProposalDetail | null>>),
   })
+export const useSpecs = () =>
+  useQuery({ queryKey: ['specs'], queryFn: () => all<Spec>((a, b) => specRows().order('created_at').order('id').range(a, b)) })
+export const useSpec = (id: string) =>
+  useQuery({
+    queryKey: ['spec', id], enabled: Boolean(id),
+    queryFn: () => must<SpecDetail | null>(
+      supabase.from('specs').select(`${SPEC_COLUMNS},body,spec_versions(id,version_no,title,body,edited_by,created_at)`)
+        .eq('id', id).is('deleted_at', null).order('version_no', { referencedTable: 'spec_versions', ascending: false })
+        .maybeSingle() as unknown as PromiseLike<Res<SpecDetail | null>>),
+  })
 export const useNotifications = () =>
   useQuery({
     queryKey: ['notifications'],
     queryFn: () => must<Notification[]>(
-      supabase.from('notifications').select('id,type,title,body,task_id,proposal_id,project_id,read_at,created_at')
+      supabase.from('notifications').select('id,type,title,body,task_id,event_id,project_id,read_at,created_at')
         .order('created_at', { ascending: false }).limit(200)),
   })
 export const useLoginIds = (enabled: boolean) =>
@@ -104,10 +124,10 @@ export const useActivity = (f: ActivityFilter, size = PAGE) =>
     getNextPageParam: (last) => (last.length === size ? last[last.length - 1].id : undefined),
   })
 
-export function useImageUrl(path: string | null) {
+export function useImageUrl(path: string | null, bucket: 'project-images' | 'avatars' = 'project-images') {
   return useQuery({
-    queryKey: ['image', path], enabled: Boolean(path), staleTime: 50 * 60e3, gcTime: 50 * 60e3,
-    queryFn: async () => (await must(supabase.storage.from('project-images').createSignedUrl(path!, 3600))).signedUrl,
+    queryKey: ['image', bucket, path], enabled: Boolean(path), staleTime: 50 * 60e3, gcTime: 50 * 60e3,
+    queryFn: async () => (await must(supabase.storage.from(bucket).createSignedUrl(path!, 3600))).signedUrl,
   }).data
 }
 
@@ -136,6 +156,12 @@ export const refreshProposal = async (qc: QueryClient, id: string) => {
     qc.invalidateQueries({ queryKey: ['proposal', id] }),
   ])
 }
+export const refreshSpec = async (qc: QueryClient, id: string) => {
+  await Promise.all([
+    patchRow<Spec>(qc, 'specs', id, () => specRows().eq('id', id).maybeSingle()),
+    qc.invalidateQueries({ queryKey: ['spec', id] }),
+  ])
+}
 
 type Signal = { kind: string; id?: string | null }
 async function apply(qc: QueryClient, signals: Signal[]) {
@@ -151,6 +177,8 @@ async function apply(qc: QueryClient, signals: Signal[]) {
   bulk('task', 'tasks', (id) => refreshTask(qc, id))
   bulk('event', 'events', (id) => refreshEvent(qc, id))
   bulk('proposal', 'proposals', (id) => refreshProposal(qc, id))
+  bulk('spec', 'specs', (id) => refreshSpec(qc, id))
+  if (kinds.has('field')) jobs.push(qc.invalidateQueries({ queryKey: ['fields'] }), qc.invalidateQueries({ queryKey: ['profiles'] }))
   if (kinds.has('project')) jobs.push(qc.invalidateQueries({ queryKey: ['projects'] }), qc.invalidateQueries({ queryKey: ['tasks'] }))
   if (kinds.has('member')) jobs.push(qc.invalidateQueries({ queryKey: ['profiles'] }), qc.invalidateQueries({ queryKey: ['login-ids'] }), qc.invalidateQueries({ queryKey: ['me'] }))
   if (kinds.has('notification')) jobs.push(qc.invalidateQueries({ queryKey: ['notifications'] }))
@@ -205,7 +233,7 @@ export function useRealtime(userId: string, role: Role, projectIds: string[]) {
   return online
 }
 
-/** 期限が近いタスクの通知を作る。画面を開いたときと1時間ごと。 */
+/** 期限が近いタスクと予定の通知を作る。画面を開いたときと1時間ごと。 */
 export function useDueCheck() {
   const qc = useQueryClient()
   useEffect(() => {

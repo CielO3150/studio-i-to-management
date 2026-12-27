@@ -2,9 +2,9 @@ import type { Session } from '@supabase/supabase-js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Button, LoadError, Loading } from './components/ui'
-import { useProfiles, useProjects } from './lib/data'
-import { fieldName } from './lib/labels'
+import { PROFILE_COLUMNS, useFields, useProfiles, useProjects } from './lib/data'
 import { supabase, toAppError } from './lib/supabase'
+import { applyDisplay } from './lib/theme'
 import type { Profile, Project, Task } from './lib/types'
 
 export interface Me { id: string; name: string; admin: boolean; loginId: string; mustChange: boolean; profile: Profile }
@@ -29,12 +29,14 @@ export function MeProvider({ userId, children }: { userId: string; children: Rea
     queryKey: ['me', userId],
     queryFn: async () => {
       const [p, a] = await Promise.all([
-        supabase.from('profiles').select('id,name,title,role,status,version,created_at,member_fields(field_id)').eq('id', userId).maybeSingle(),
-        supabase.from('member_accounts').select('login_id,must_change_password').eq('profile_id', userId).maybeSingle(),
+        supabase.from('profiles').select(PROFILE_COLUMNS).eq('id', userId).maybeSingle(),
+        supabase.from('member_accounts').select('login_id,must_change_password,theme,accent').eq('profile_id', userId).maybeSingle(),
       ])
       if (p.error || a.error) throw toAppError((p.error ?? a.error)!)
       if (!p.data) return null
       const profile = p.data as Profile
+      // 表示の設定はアカウントに保存し、どの端末でも同じ見た目にする
+      if (a.data) applyDisplay({ theme: a.data.theme, accent: a.data.accent })
       return {
         id: userId, name: profile.name, admin: profile.role === 'admin', loginId: a.data?.login_id ?? '',
         mustChange: a.data?.must_change_password ?? false, profile,
@@ -57,11 +59,13 @@ export function useDirectory() {
   const me = useMe()
   const profiles = useProfiles().data ?? []
   const projects = useProjects().data ?? []
+  const { fields, fieldName } = useFields()
   const byId = new Map(profiles.map((p) => [p.id, p]))
   const projectById = new Map(projects.map((p) => [p.id, p]))
   const leads = (p?: Project) => me.admin || Boolean(p?.project_members.some((m) => m.profile_id === me.id && m.role === 'lead'))
   return {
-    me, profiles, projects, projectById,
+    me, profiles, projects, projectById, fields, fieldName,
+    profileOf: (id: string | null) => (id ? byId.get(id) : undefined),
     active: profiles.filter((p) => p.status !== 'deleted'),
     person: (id: string | null) => (id ? byId.get(id)?.name : undefined) ?? '不明',
     projectName: (id: string | null) => (id ? (projectById.get(id)?.name ?? '') : ''),

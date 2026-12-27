@@ -3,6 +3,7 @@ import { Copy, FileDown, Pencil, Plus, Save, Send, Trash2, Undo2 } from 'lucide-
 import { useEffect, useRef, useState } from 'react'
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useDirectory } from '../auth'
+import { LinkText } from '../components/text'
 import { Button, Empty, Field, LoadError, Loading, Modal, Notice, PageHeader, Panel, ProposalStatusTag, SearchBox, Select, useAction, useFeedback } from '../components/ui'
 import { refreshProposal, useProposal, useProposals } from '../lib/data'
 import { dateOf, fmtDate, fmtDateTime } from '../lib/date'
@@ -17,7 +18,7 @@ export function ProposalTable({ rows, empty }: { rows: Proposal[]; empty: string
   return (
     <ul className="divide-y divide-line">
       {rows.map((p) => (
-        <li key={p.id}><Link to={`/proposals/${p.id}`} className="grid items-center gap-x-4 gap-y-0.5 px-4 py-2.5 hover:bg-gray-50 md:grid-cols-[1fr_7rem_9rem]">
+        <li key={p.id}><Link to={`/proposals/${p.id}`} className="grid items-center gap-x-4 gap-y-0.5 px-4 py-2.5 hover:bg-muted md:grid-cols-[1fr_7rem_9rem]">
           <span className="min-w-0"><span className="block truncate font-medium">{p.title}</span><span className="block truncate text-xs text-sub">{projectName(p.project_id) || '新規企画'} / {person(p.created_by)}</span></span>
           <ProposalStatusTag status={p.status} />
           <span className="text-xs text-sub tabular-nums md:text-right">{fmtDateTime(p.updated_at)}</span>
@@ -101,7 +102,7 @@ function Editor({ doc }: { doc?: ProposalDetail }) {
     return () => removeEventListener('beforeunload', warn)
   }, [dirty])
   const save = async (submit: boolean) => {
-    if (submit && !(await confirm({ title: '企画書を提出しますか？', body: '代表者に通知されます。提出後は、代表者が確認を終えるまで編集できません。', ok: '保存して提出' }))) return
+    if (submit && !(await confirm({ title: '企画書を提出しますか？', body: '提出後は、代表者が確認を終えるまで編集できません。', ok: '保存して提出' }))) return
     let id = base?.id
     const saved = await run(async () => {
       const r = await rpc<{ id: string; version: number }>('save_proposal', { p_id: base?.id ?? null, p_version: base?.version ?? null, p_data: { title, project_id: project, content } })
@@ -120,7 +121,7 @@ function Editor({ doc }: { doc?: ProposalDetail }) {
         {mine && (!base || ['draft', 'revision_requested'].includes(base.status)) && <Button type="submit" value="submit" variant="primary" icon={Send} busy={busy}>保存して提出</Button>}
       </PageHeader>
       {base && doc && doc.version !== base.version && <div className="mb-4"><Notice>編集中に、ほかのメンバーがこの企画書を更新しました。入力した内容を控えてから、画面を読み込み直してください。</Notice></div>}
-      {base?.status === 'revision_requested' && base.proposal_reviews[0] && <div className="mb-4"><Notice><p className="font-medium">修正依頼</p><p className="whitespace-pre-wrap">{base.proposal_reviews[0].comment}</p></Notice></div>}
+      {base?.status === 'revision_requested' && base.proposal_reviews[0] && <div className="mb-4"><Notice><p className="font-medium">修正依頼</p><p className="whitespace-pre-wrap"><LinkText>{base.proposal_reviews[0].comment}</LinkText></p></Notice></div>}
       <div className="panel mx-auto max-w-4xl space-y-6 p-5 md:p-8">
         <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
           <Field label="企画タイトル" required><input className="input" required maxLength={200} value={title} onChange={(e) => touch(setTitle)(e.target.value)} /></Field>
@@ -208,12 +209,12 @@ export function ProposalPage() {
           <Panel title="確認の記録" flush>
             {!p.proposal_reviews.length ? <Empty>確認の記録はまだありません。</Empty> : <ul className="divide-y divide-line">{p.proposal_reviews.map((r) => (
               <li key={r.id} className="px-4 py-2.5"><div className="flex justify-between gap-2"><ProposalStatusTag status={r.action} /><span className="text-xs text-sub tabular-nums">{fmtDateTime(r.created_at)}</span></div>
-                <div className="text-xs text-sub">{dir.person(r.reviewer_id)}</div>{r.comment && <p className="mt-1 break-words whitespace-pre-wrap">{r.comment}</p>}</li>
+                <div className="text-xs text-sub">{dir.person(r.reviewer_id)}</div>{r.comment && <p className="mt-1 break-words whitespace-pre-wrap"><LinkText>{r.comment}</LinkText></p>}</li>
             ))}</ul>}
           </Panel>
           <Panel title="変更履歴" flush>
             <ul className="max-h-96 divide-y divide-line overflow-y-auto">{p.proposal_versions.map((v) => (
-              <li key={v.id}><button type="button" className="w-full px-4 py-2.5 text-left hover:bg-gray-50" onClick={() => setOld(v)}>
+              <li key={v.id}><button type="button" className="w-full px-4 py-2.5 text-left hover:bg-muted" onClick={() => setOld(v)}>
                 <span className="flex justify-between"><span className="font-medium">第{v.version_no}版</span><span className="text-xs text-sub tabular-nums">{fmtDateTime(v.created_at)}</span></span><span className="text-xs text-sub">{dir.person(v.edited_by)}</span></button></li>
             ))}</ul>
           </Panel>
@@ -222,7 +223,7 @@ export function ProposalPage() {
       {review && (
         <Modal title={`企画書を${LABEL[review]}`} onClose={() => setReview(null)} onSubmit={() => void act(() => send(review, comment), `企画書を${LABEL[review]}しました。`).then((ok) => ok && setReview(null))}
           footer={<><Button onClick={() => setReview(null)}>キャンセル</Button><Button type="submit" variant={review === 'rejected' ? 'danger' : 'primary'} busy={busy}>{LABEL[review]}</Button></>}>
-          <Field label={review === 'revision_requested' ? '修正してほしい内容' : 'コメント（任意）'} required={review === 'revision_requested'} hint="作成者に通知されます">
+          <Field label={review === 'revision_requested' ? '修正してほしい内容' : 'コメント（任意）'} required={review === 'revision_requested'} hint="作成者は、企画書の「確認の記録」で見られます">
             <textarea className="input min-h-32" autoFocus required={review === 'revision_requested'} maxLength={5000} value={comment} onChange={(e) => setComment(e.target.value)} />
           </Field>
         </Modal>
@@ -242,8 +243,8 @@ function Body({ content, previous }: { content: ProposalContent; previous?: Prop
         const changed = previous && (previous[s.key] ?? '') !== (content[s.key] ?? '')
         return (
           <section key={s.key}>
-            <h3 className="mb-1 font-bold">{i + 1}. {s.label}{changed && <span className="ml-2 rounded-sm border border-navy-200 bg-navy-50 px-1.5 text-xs font-normal">この版で変更</span>}</h3>
-            <p className="break-words whitespace-pre-wrap">{content[s.key] || <span className="text-sub">未記入</span>}</p>
+            <h3 className="mb-1 font-bold">{i + 1}. {s.label}{changed && <span className="ml-2 rounded-sm border border-accent-line bg-accent-soft px-1.5 text-xs font-normal">この版で変更</span>}</h3>
+            <p className="break-words whitespace-pre-wrap">{content[s.key] ? <LinkText>{content[s.key]}</LinkText> : <span className="text-sub">未記入</span>}</p>
             {changed && <details className="mt-1 text-xs text-sub"><summary className="cursor-pointer">変更前を表示</summary><p className="mt-1 break-words whitespace-pre-wrap">{previous[s.key] || '未記入'}</p></details>}
           </section>
         )

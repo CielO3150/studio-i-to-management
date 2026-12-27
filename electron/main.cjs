@@ -48,13 +48,13 @@ function savedBounds() {
 }
 
 const isOurs = (url) => url === ORIGIN || url.startsWith(`${ORIGIN}/`)
-const openOutside = (url) => { if (/^https:\/\//.test(url)) void shell.openExternal(url) }
+const openOutside = (url) => { if (/^https?:\/\//.test(url)) void shell.openExternal(url) }
 
 function createWindow() {
   const { width, height, maximized } = savedBounds()
   win = new BrowserWindow({
     width: width ?? 1360, height: height ?? 860, minWidth: 400, minHeight: 500, show: false,
-    title: 'スタジオ業務管理', backgroundColor: '#f4f5f7', autoHideMenuBar: true,
+    title: 'I-TO', backgroundColor: '#f5f6f8', autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false,
       spellcheck: false, additionalArguments: [`--studio-version=${app.getVersion()}`],
@@ -89,7 +89,7 @@ function handle(channel, job) {
 }
 
 handle('pdf:save', async (contents, name) => {
-  const safe = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || '企画書.pdf'
+  const safe = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || 'I-TO.pdf'
   const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(contents), {
     defaultPath: path.join(app.getPath('documents'), safe), filters: [{ name: 'PDF', extensions: ['pdf'] }],
   })

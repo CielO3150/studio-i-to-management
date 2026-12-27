@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router'
 import { useDirectory } from '../auth'
 import { refreshTask, useTasks } from '../lib/data'
 import { addDays, fmtShort, today } from '../lib/date'
-import { FIELDS, fieldName, PRIORITY, PRIORITY_ORDER, TASK_STATUS } from '../lib/labels'
+import { PRIORITY, PRIORITY_ORDER, TASK_STATUS } from '../lib/labels'
 import { useParamState } from '../lib/params'
 import { AppError, rpc } from '../lib/supabase'
 import type { Task, TaskStatus } from '../lib/types'
@@ -69,13 +69,13 @@ export function DueDate({ task }: { task: Task }) {
 
 /** ダッシュボードなどで使う短い一覧 */
 export function TaskRows({ tasks, showProject, empty }: { tasks: Task[]; showProject?: boolean; empty: string }) {
-  const { projectName, person } = useDirectory()
+  const { projectName, person, fieldName } = useDirectory()
   if (!tasks.length) return <Empty>{empty}</Empty>
   return (
     <ul className="divide-y divide-line">
       {tasks.map((t) => (
         <li key={t.id}>
-          <Link to={`/tasks/${t.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 hover:bg-gray-50">
+          <Link to={`/tasks/${t.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 hover:bg-muted">
             <span className="min-w-0 flex-1 basis-52">
               <span className="block truncate font-medium">{t.title}</span>
               <span className="block truncate text-xs text-sub">
@@ -96,7 +96,7 @@ export function TaskForm({ task, description = '', defaults, onClose, onSaved }:
   onClose: () => void; onSaved?: (id: string) => void
 }) {
   const qc = useQueryClient()
-  const { projects, membersOf } = useDirectory()
+  const { projects, membersOf, fields } = useDirectory()
   const tasks = useTasks().data ?? []
   const [run, busy] = useAction()
   const [f, setF] = useState({
@@ -130,7 +130,7 @@ export function TaskForm({ task, description = '', defaults, onClose, onSaved }:
         <Field label="所属プロジェクト" required hint={task && '変更する場合は、別のプロジェクトで作り直してください。'}>
           <Select value={f.project_id} disabled={Boolean(task)} empty="選択してください" options={projects} onChange={(v) => set({ project_id: v, assignee_ids: [], depends_on_ids: [] })} />
         </Field>
-        <Field label="担当分野" required><Select value={f.field_id} empty="選択してください" options={[...FIELDS]} onChange={(v) => set({ field_id: v })} /></Field>
+        <Field label="担当分野" required><Select value={f.field_id} empty="選択してください" options={fields} onChange={(v) => set({ field_id: v })} /></Field>
         <Field label="ステータス"><Select value={f.status} options={TASK_STATUS} onChange={(v) => set({ status: v })} /></Field>
         <Field label="優先度"><Select value={f.priority} options={PRIORITY} onChange={(v) => set({ priority: v })} /></Field>
         <Field label="開始日"><input type="date" className="input" value={f.start_date} max={f.due_date || undefined} onChange={(e) => set({ start_date: e.target.value })} /></Field>
@@ -202,7 +202,7 @@ export function TaskBoard({ projectId, fieldId }: { projectId?: string; fieldId?
         <SearchBox className="w-full md:w-60" label="タスク名・担当者で検索" value={get('q')} onChange={(v) => set('q', v)} />
         <div className="grid w-full grid-cols-2 gap-2 md:contents">
           {!projectId && <Select className={w} label="プロジェクト" empty="全プロジェクト" options={dir.projects} value={get('project')} onChange={(v) => set('project', v)} />}
-          {!fieldId && <Select className={w} label="分野" empty="全分野" options={[...FIELDS]} value={get('field')} onChange={(v) => set('field', v)} />}
+          {!fieldId && <Select className={w} label="分野" empty="全分野" options={dir.fields} value={get('field')} onChange={(v) => set('field', v)} />}
           <Select className={w} label="ステータス" empty="全ステータス" options={{ open: '未完了すべて', ...TASK_STATUS }} value={get('status')} onChange={(v) => set('status', v)} />
           <Select className={w} label="優先度" empty="全優先度" options={PRIORITY} value={get('priority')} onChange={(v) => set('priority', v)} />
           <Select className={w} label="担当者" empty="全担当者" options={[...people, { id: 'none', name: '担当者なし' }]} value={get('who')} onChange={(v) => set('who', v)} />
@@ -230,26 +230,26 @@ function StatusSelect({ task }: { task: Task }) {
   if (!canEditTask(task)) return <TaskStatusTag status={task.status} />
   return (
     <select aria-label={`${task.title}のステータス`} disabled={act.busy} value={task.status} onChange={(e) => void act.setStatus(task, e.target.value as TaskStatus)}
-      className="min-h-8 rounded-md border border-line bg-white px-1.5 text-xs">
+      className="min-h-8 rounded-md border border-line bg-surface px-1.5 text-xs">
       {Object.entries(TASK_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
     </select>
   )
 }
 
 function Table({ tasks, showProject }: { tasks: Task[]; showProject: boolean }) {
-  const { projectName, person } = useDirectory()
+  const { projectName, person, fieldName } = useDirectory()
   const all = useTasks().data ?? []
   const th = 'px-3 py-2 text-left text-xs font-medium whitespace-nowrap text-sub'
   return (
     <div className="panel overflow-x-auto">
       <table className="w-full min-w-[880px]">
-        <thead className="border-b border-line bg-gray-50"><tr>
+        <thead className="border-b border-line bg-muted"><tr>
           <th className={th}>タスク名</th>{showProject && <th className={th}>プロジェクト</th>}<th className={th}>分野</th><th className={th}>担当者</th>
           <th className={th}>優先度</th><th className={th}>ステータス</th><th className={th}>開始日</th><th className={th}>締め切り</th>
         </tr></thead>
         <tbody className="divide-y divide-line">
           {tasks.map((t) => (
-            <tr key={t.id} className="hover:bg-gray-50">
+            <tr key={t.id} className="hover:bg-muted">
               <td className="max-w-80 px-3 py-2"><Link to={`/tasks/${t.id}`} className="font-medium hover:underline">{t.title}</Link><Waiting task={t} all={all} /></td>
               {showProject && <td className="max-w-48 truncate px-3 py-2 text-xs">{projectName(t.project_id)}</td>}
               <td className="px-3 py-2 text-xs whitespace-nowrap">{fieldName(t.field_id)}</td>
@@ -272,7 +272,7 @@ const Waiting = ({ task, all }: { task: Task; all: Task[] }) => {
 }
 
 function Kanban({ tasks, showProject, onCreate }: { tasks: Task[]; showProject: boolean; onCreate: (s: TaskStatus) => void }) {
-  const { projectName, person, canEditTask } = useDirectory()
+  const { projectName, person, canEditTask, fieldName } = useDirectory()
   const all = useTasks().data ?? []
   const act = useTaskActions()
   const [drag, setDrag] = useState<string | null>(null)
@@ -291,10 +291,10 @@ function Kanban({ tasks, showProject, onCreate }: { tasks: Task[]; showProject: 
           <section key={s} aria-label={TASK_STATUS[s]}
             onDragOver={(e) => { if (drag) { e.preventDefault(); setOver(s) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null) }}
             onDrop={(e) => { e.preventDefault(); drop(s) }}
-            className={cx('w-[80vw] max-w-80 shrink-0 snap-start rounded-lg border bg-gray-100/70 p-2 md:w-auto md:max-w-none md:min-w-52 md:flex-1', over === s ? 'border-navy-600' : 'border-line')}>
+            className={cx('w-[80vw] max-w-80 shrink-0 snap-start rounded-lg border bg-hover/70 p-2 md:w-auto md:max-w-none md:min-w-52 md:flex-1', over === s ? 'border-accent-ink' : 'border-line')}>
             <div className="mb-2 flex items-center justify-between px-1">
               <h3 className="flex items-center gap-2"><TaskStatusTag status={s} /><span className="text-xs text-sub tabular-nums">{list.length}</span></h3>
-              <button type="button" aria-label={`${TASK_STATUS[s]}にタスクを作成`} className="rounded-sm p-1 text-sub hover:bg-gray-200" onClick={() => onCreate(s)}><Plus size={16} /></button>
+              <button type="button" aria-label={`${TASK_STATUS[s]}にタスクを作成`} className="rounded-sm p-1 text-sub hover:bg-hover" onClick={() => onCreate(s)}><Plus size={16} /></button>
             </div>
             <ul className="min-h-16 space-y-2">
               {list.map((t) => {
@@ -305,7 +305,7 @@ function Kanban({ tasks, showProject, onCreate }: { tasks: Task[]; showProject: 
                     className={cx('panel p-3', can && 'md:cursor-grab', drag === t.id && 'opacity-50')}>
                     <div className="flex items-start gap-1">
                       <Link to={`/tasks/${t.id}`} draggable={false} className="min-w-0 flex-1 font-medium break-words hover:underline">{t.title}</Link>
-                      {can && <GripVertical size={15} className="mt-1 hidden shrink-0 text-gray-400 md:block" aria-hidden />}
+                      {can && <GripVertical size={15} className="mt-1 hidden shrink-0 text-sub md:block" aria-hidden />}
                     </div>
                     <div className="mt-1 truncate text-xs text-sub">{[showProject && projectName(t.project_id), fieldName(t.field_id)].filter(Boolean).join(' / ')}</div>
                     <Waiting task={t} all={all} />
@@ -349,9 +349,9 @@ export function Gantt({ tasks }: { tasks: Task[] }) {
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-4 text-xs text-sub">
-          <span className="flex items-center gap-1.5"><span className="h-2.5 w-5 rounded-sm bg-navy-600" />未完了</span>
-          <span className="flex items-center gap-1.5"><span className="h-2.5 w-5 rounded-sm bg-navy-200" />完了</span>
-          <span className="flex items-center gap-1.5"><span className="h-2.5 w-5 rounded-sm border border-danger bg-white" />期限超過</span>
+          <span className="flex items-center gap-1.5"><span className="h-2.5 w-5 rounded-sm bg-accent-ink" />未完了</span>
+          <span className="flex items-center gap-1.5"><span className="h-2.5 w-5 rounded-sm bg-accent-line" />完了</span>
+          <span className="flex items-center gap-1.5"><span className="h-2.5 w-5 rounded-sm border border-danger bg-surface" />期限超過</span>
           <span className="flex items-center gap-1.5"><AlertTriangle size={13} className="text-warn" />前提が未完了</span>
         </div>
         <Tabs label="工程表の縮尺" value={scale} items={{ day: '日', week: '週' }} onChange={setScale} />
@@ -373,7 +373,7 @@ export function Gantt({ tasks }: { tasks: Task[] }) {
               const show = scale === 'day' || day === 1
               return (
                 <g key={d}>
-                  {(day === 0 || day === 6) && <rect x={i * w} y={TOP} width={w} height={height - TOP} className="fill-gray-50" />}
+                  {(day === 0 || day === 6) && <rect x={i * w} y={TOP} width={w} height={height - TOP} className="fill-muted" />}
                   {show && <text x={i * w + (scale === 'day' ? w / 2 : 2)} y={32} textAnchor={scale === 'day' ? 'middle' : 'start'} className="fill-sub text-[10px]">{Number(d.slice(8))}</text>}
                   {(d.endsWith('-01') || i === 0) && <><text x={i * w + 3} y={15} className="fill-ink text-[11px] font-bold">{Number(d.slice(0, 4))}年{Number(d.slice(5, 7))}月</text>{i > 0 && <line x1={i * w} x2={i * w} y1={0} y2={height} className="stroke-line" />}</>}
                 </g>
@@ -385,7 +385,7 @@ export function Gantt({ tasks }: { tasks: Task[] }) {
               <Link key={t.id} to={`/tasks/${t.id}`}>
                 <title>{`${t.title} ${fmtShort(a)}〜${fmtShort(b)} ${TASK_STATUS[t.status]}`}</title>
                 <rect x={x(a) + 2} y={TOP + i * H + 9} width={x(b) - x(a) + w - 4} height={16} rx={2}
-                  className={t.status === 'done' ? 'fill-navy-200' : isOverdue(t) ? 'fill-white stroke-danger' : 'fill-navy-600'} />
+                  className={t.status === 'done' ? 'fill-accent-line' : isOverdue(t) ? 'fill-surface stroke-danger' : 'fill-accent-ink'} />
               </Link>
             ))}
             {dated.flatMap(({ t, from: a }, i) => t.deps.flatMap((d) => {

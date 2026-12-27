@@ -5,13 +5,13 @@ import { isOverdue, TaskRows } from '../components/tasks'
 import { cx, Empty, LoadError, Loading, PageHeader, Panel, Progress, ProjectStatusTag, ProposalStatusTag } from '../components/ui'
 import { useProjects, useProposals, useTasks } from '../lib/data'
 import { addDays, fmtAgo, fmtDate, today } from '../lib/date'
-import { FIELDS } from '../lib/labels'
 import type { Task } from '../lib/types'
 
 export function FieldProgress({ tasks, to }: { tasks: Task[]; to?: (field: string) => string }) {
+  const { fields } = useDirectory()
   return (
     <ul className="space-y-3">
-      {FIELDS.map((f) => {
+      {fields.map((f) => {
         const list = tasks.filter((t) => t.field_id === f.id)
         const done = list.filter((t) => t.status === 'done').length
         return (
@@ -56,7 +56,7 @@ export function Home() {
       <PageHeader title="ホーム" sub={me.admin ? 'スタジオ全体の状況' : '参加しているプロジェクトの状況'} />
       <dl className="panel mb-5 grid grid-cols-2 overflow-hidden sm:grid-cols-4 xl:grid-cols-8">
         {stats.map(([label, n, to, alert]) => (
-          <Link key={label} to={to} className="-mr-px -mb-px border-r border-b border-line px-4 py-3 hover:bg-gray-50">
+          <Link key={label} to={to} className="-mr-px -mb-px border-r border-b border-line px-4 py-3 hover:bg-muted">
             <dt className="text-xs text-sub">{label}</dt>
             <dd className={cx('text-2xl leading-8 font-bold tabular-nums', alert && 'text-danger')}>{n}</dd>
           </Link>
@@ -72,7 +72,7 @@ export function Home() {
                 {projects.map((p) => {
                   const list = tasks.filter((t) => t.project_id === p.id)
                   return (
-                    <li key={p.id}><Link to={`/projects/${p.id}`} className="grid items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-gray-50 md:grid-cols-[1fr_14rem]">
+                    <li key={p.id}><Link to={`/projects/${p.id}`} className="grid items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-muted md:grid-cols-[1fr_14rem]">
                       <span className="min-w-0"><span className="flex flex-wrap items-center gap-2"><span className="font-medium break-words">{p.name}</span><ProjectStatusTag status={p.status} /></span>
                         <span className="text-xs text-sub">リリース予定 {fmtDate(p.release_date)}</span></span>
                       <Progress done={list.filter((t) => t.status === 'done').length} total={list.length} label={`${p.name}の進捗`} />
@@ -92,7 +92,7 @@ export function Home() {
           <Panel title="最近更新された企画書" action={more('/proposals')} flush>
             {!recent.length ? <Empty>企画書はまだありません。</Empty> : (
               <ul className="divide-y divide-line">{recent.map((p) => (
-                <li key={p.id}><Link to={`/proposals/${p.id}`} className="block px-4 py-2.5 hover:bg-gray-50">
+                <li key={p.id}><Link to={`/proposals/${p.id}`} className="block px-4 py-2.5 hover:bg-muted">
                   <span className="flex items-center justify-between gap-3"><span className="truncate font-medium">{p.title}</span><ProposalStatusTag status={p.status} /></span>
                   <span className="block truncate text-xs text-sub">{[projectName(p.project_id) || '新規企画', person(p.created_by), fmtAgo(p.updated_at)].join(' / ')}</span>
                 </Link></li>

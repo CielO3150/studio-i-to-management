@@ -1,19 +1,20 @@
 import { AlertTriangle, CheckCircle2, Circle, CircleDot, Clock3, Loader2, RotateCcw, Search, X, XCircle, type LucideIcon } from 'lucide-react'
 import {
-  createContext, useCallback, useContext, useEffect, useId, useRef, useState,
+  createContext, Fragment, useCallback, useContext, useEffect, useId, useRef, useState,
   type ButtonHTMLAttributes, type FormEvent, type ReactNode,
 } from 'react'
 import { PRIORITY, PROJECT_STATUS, PROPOSAL_STATUS, TASK_STATUS } from '../lib/labels'
+import { useImageUrl } from '../lib/data'
 import { AppError } from '../lib/supabase'
 import type { Priority, ProjectStatus, ProposalStatus, TaskStatus } from '../lib/types'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
 const BUTTON = {
-  primary: 'bg-navy-800 text-white border-navy-800 hover:bg-navy-700',
-  secondary: 'bg-white text-ink border-line hover:bg-gray-50',
-  ghost: 'bg-transparent text-sub border-transparent hover:bg-gray-100 hover:text-ink',
-  danger: 'bg-white text-danger border-line hover:bg-red-50',
+  primary: 'bg-accent text-on-accent border-accent-line hover:bg-accent-hover',
+  secondary: 'bg-surface text-ink border-line hover:bg-muted',
+  ghost: 'bg-transparent text-sub border-transparent hover:bg-hover hover:text-ink',
+  danger: 'bg-surface text-danger border-line hover:bg-danger-soft',
 }
 export function Button({ variant = 'secondary', icon: Icon, busy, small, children, className, ...p }:
   ButtonHTMLAttributes<HTMLButtonElement> & { variant?: keyof typeof BUTTON; icon?: LucideIcon; busy?: boolean; small?: boolean }) {
@@ -29,7 +30,7 @@ export function Button({ variant = 'secondary', icon: Icon, busy, small, childre
 export function IconButton({ icon: Icon, label, className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: LucideIcon; label: string }) {
   return (
     <button type="button" aria-label={label} title={label} {...p}
-      className={cx('inline-flex size-9 shrink-0 items-center justify-center rounded-md text-sub transition-colors hover:bg-gray-100 hover:text-ink disabled:opacity-40', className)}>
+      className={cx('inline-flex size-9 shrink-0 items-center justify-center rounded-md text-sub transition-colors hover:bg-hover hover:text-ink disabled:opacity-40', className)}>
       <Icon size={18} />
     </button>
   )
@@ -85,7 +86,7 @@ export function CheckList({ options, value, onChange, empty = '選択できる�
   const [q, setQ] = useState('')
   const shown = options.filter((o) => o.name.toLowerCase().includes(q.trim().toLowerCase()) || value.includes(o.id))
   return (
-    <fieldset className="rounded-md border border-line bg-white">
+    <fieldset className="rounded-md border border-line bg-surface">
       <legend className="sr-only">{label}</legend>
       {options.length > 8 && (
         <input className="w-full border-b border-line px-2.5 py-1.5 outline-none" placeholder="名前で絞り込む" value={q} onChange={(e) => setQ(e.target.value)} aria-label={`${label}を絞り込む`} />
@@ -94,8 +95,8 @@ export function CheckList({ options, value, onChange, empty = '選択できる�
         {!options.length && <p className="px-2.5 py-1.5 text-xs text-sub">{empty}</p>}
         {options.length > 0 && !shown.length && <p className="px-2.5 py-1.5 text-xs text-sub">一致する項目がありません</p>}
         {shown.map((o) => (
-          <label key={o.id} className="flex cursor-pointer items-center gap-2 px-2.5 py-1 hover:bg-gray-50 max-md:py-2">
-            <input type="checkbox" className="size-4 accent-navy-800" checked={value.includes(o.id)}
+          <label key={o.id} className="flex cursor-pointer items-center gap-2 px-2.5 py-1 hover:bg-muted max-md:py-2">
+            <input type="checkbox" className="size-4 accent-(--accent)" checked={value.includes(o.id)}
               onChange={(e) => onChange(e.target.checked ? [...value, o.id] : value.filter((v) => v !== o.id))} />
             <span className="min-w-0 truncate">{o.name}</span>
             {o.note && <span className="ml-auto shrink-0 text-xs text-sub">{o.note}</span>}
@@ -108,7 +109,7 @@ export function CheckList({ options, value, onChange, empty = '選択できる�
 
 // 状態の表示。色だけに頼らず、必ず文字とアイコンを添える。
 const TASK_ICON: Record<TaskStatus, [LucideIcon, string]> = {
-  todo: [Circle, 'text-sub'], in_progress: [CircleDot, 'text-navy-600'], review: [Clock3, 'text-warn'],
+  todo: [Circle, 'text-sub'], in_progress: [CircleDot, 'text-accent-ink'], review: [Clock3, 'text-warn'],
   fixing: [RotateCcw, 'text-danger'], done: [CheckCircle2, 'text-ok'],
 }
 export function TaskStatusTag({ status }: { status: TaskStatus }) {
@@ -118,19 +119,19 @@ export function TaskStatusTag({ status }: { status: TaskStatus }) {
 export function PriorityTag({ priority }: { priority: Priority }) {
   return (
     <span className={cx('inline-block rounded-sm border px-1.5 text-xs leading-5 whitespace-nowrap',
-      priority === 'urgent' ? 'border-danger bg-danger text-white' : priority === 'high' ? 'border-danger/40 text-danger' : 'border-line text-sub')}>
+      priority === 'urgent' ? 'border-danger bg-danger text-surface' : priority === 'high' ? 'border-danger/40 text-danger' : 'border-line text-sub')}>
       {PRIORITY[priority]}
     </span>
   )
 }
 export const Tag = ({ children, strong }: { children: ReactNode; strong?: boolean }) => (
-  <span className={cx('inline-block rounded-sm border px-1.5 text-xs leading-5 whitespace-nowrap', strong ? 'border-navy-200 bg-navy-50 text-navy-800' : 'border-line bg-white text-sub')}>{children}</span>
+  <span className={cx('inline-block rounded-sm border px-1.5 text-xs leading-5 whitespace-nowrap', strong ? 'border-accent-line bg-accent-soft text-accent-ink' : 'border-line bg-surface text-sub')}>{children}</span>
 )
 export const ProjectStatusTag = ({ status }: { status: ProjectStatus }) => (
   <Tag strong={!['paused', 'cancelled', 'released'].includes(status)}>{PROJECT_STATUS[status]}</Tag>
 )
 const PROPOSAL_ICON: Record<ProposalStatus, [LucideIcon, string]> = {
-  draft: [Circle, 'text-sub'], submitted: [CircleDot, 'text-navy-600'], reviewing: [Clock3, 'text-warn'],
+  draft: [Circle, 'text-sub'], submitted: [CircleDot, 'text-accent-ink'], reviewing: [Clock3, 'text-warn'],
   revision_requested: [RotateCcw, 'text-danger'], approved: [CheckCircle2, 'text-ok'], rejected: [XCircle, 'text-sub'],
 }
 export function ProposalStatusTag({ status }: { status: ProposalStatus }) {
@@ -142,11 +143,22 @@ export function Progress({ done, total, label }: { done: number; total: number; 
   const pct = total ? Math.round((done / total) * 100) : 0
   return (
     <div className="flex items-center gap-3">
-      <div role="progressbar" aria-label={label ?? '進捗'} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-sm bg-navy-100">
-        <div className="h-full bg-navy-700" style={{ width: `${pct}%` }} />
+      <div role="progressbar" aria-label={label ?? '進捗'} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-sm bg-accent-soft">
+        <div className="h-full bg-accent-ink" style={{ width: `${pct}%` }} />
       </div>
       <span className="w-10 shrink-0 text-right text-sm font-medium tabular-nums">{pct}%</span>
     </div>
+  )
+}
+
+/** 丸いアイコン。画像がない人は名前の1文字目を表示する。 */
+export function Avatar({ profile, size = 28, className }: { profile?: { name: string; avatar_path: string | null }; size?: number; className?: string }) {
+  const url = useImageUrl(profile?.avatar_path ?? null, 'avatars')
+  return (
+    <span aria-hidden style={{ width: size, height: size, fontSize: size * 0.45 }}
+      className={cx('inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-accent-soft leading-none font-medium text-accent-ink select-none', className)}>
+      {url ? <img src={url} alt="" className="size-full object-cover" /> : [...(profile?.name ?? '')][0]}
+    </span>
   )
 }
 
@@ -189,7 +201,7 @@ export function LoadError({ error, retry }: { error: unknown; retry?: () => void
   )
 }
 export const Notice = ({ children, tone = 'warn' }: { children: ReactNode; tone?: 'warn' | 'info' }) => (
-  <div className={cx('flex gap-2 rounded-md border px-3 py-2 text-sm', tone === 'warn' ? 'border-amber-300 bg-amber-50' : 'border-navy-200 bg-navy-50')}>
+  <div className={cx('flex gap-2 rounded-md border px-3 py-2 text-sm', tone === 'warn' ? 'border-warn-line bg-warn-soft' : 'border-accent-line bg-accent-soft')}>
     {tone === 'warn' && <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warn" />}
     <div className="min-w-0">{children}</div>
   </div>
@@ -197,10 +209,10 @@ export const Notice = ({ children, tone = 'warn' }: { children: ReactNode; tone?
 
 export function Tabs<T extends string>({ value, onChange, items, label }: { value: T; onChange: (v: T) => void; items: Record<T, string>; label: string }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex rounded-md border border-line bg-white p-0.5">
+    <div role="group" aria-label={label} className="inline-flex rounded-md border border-line bg-surface p-0.5">
       {(Object.entries(items) as [T, string][]).map(([k, name]) => (
         <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)}
-          className={cx('min-h-8 rounded-sm px-2 text-sm whitespace-nowrap sm:px-3', value === k ? 'bg-navy-800 font-medium text-white' : 'text-sub hover:text-ink')}>{name}</button>
+          className={cx('min-h-8 rounded-sm px-2 text-sm whitespace-nowrap sm:px-3', value === k ? 'bg-accent font-medium text-on-accent' : 'text-sub hover:text-ink')}>{name}</button>
       ))}
     </div>
   )
@@ -230,7 +242,7 @@ export function Modal({ title, onClose, children, footer, wide, onSubmit }: {
   const box = 'flex max-h-[calc(100dvh-32px)] flex-col'
   return (
     <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose() }}
-      className={cx('m-auto w-[calc(100vw-24px)] rounded-lg border border-line bg-white p-0 text-ink shadow-xl backdrop:bg-black/40', wide ? 'max-w-3xl' : 'max-w-lg')}>
+      className={cx('m-auto w-[calc(100vw-24px)] rounded-lg border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-black/40', wide ? 'max-w-3xl' : 'max-w-lg')}>
       {onSubmit
         ? <form className={box} onSubmit={(e: FormEvent) => { e.preventDefault(); e.stopPropagation(); onSubmit() }}>{body}</form>
         : <div className={box}>{body}</div>}
@@ -239,7 +251,13 @@ export function Modal({ title, onClose, children, footer, wide, onSubmit }: {
 }
 
 // 成功・エラーのお知らせと確認ダイアログ -------------------------------------------
-type Toast = { id: number; text: string; error: boolean }
+type Level = 'ok' | 'warn' | 'error'
+type Toast = { id: number; text: string; level: Level }
+const LEVEL: Record<Level, { color: string; icon: LucideIcon; name: string; ms: number }> = {
+  ok: { color: '#2c6448', icon: CheckCircle2, name: '', ms: 4000 },
+  warn: { color: '#b5700a', icon: AlertTriangle, name: '確認: ', ms: 8000 },
+  error: { color: '#b3261e', icon: XCircle, name: 'エラー: ', ms: 9000 },
+}
 type Ask = { title: string; body: ReactNode; ok: string; danger?: boolean }
 interface Feedback {
   toast: (text: string) => void
@@ -254,16 +272,17 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   const [ask, setAsk] = useState<(Ask & { done: (v: boolean) => void }) | null>(null)
   const seq = useRef(0)
   const close = (id: number) => setToasts((t) => t.filter((x) => x.id !== id))
-  const add = useCallback((text: string, error: boolean) => {
+  const add = useCallback((text: string, level: Level) => {
     const id = ++seq.current
-    setToasts((t) => [...t.slice(-2), { id, text, error }])
-    setTimeout(() => close(id), error ? 9000 : 4000)
+    setToasts((t) => [...t.slice(-2), { id, text, level }])
   }, [])
   const [api] = useState<Feedback>(() => ({
-    toast: (text) => add(text, false),
+    toast: (text) => add(text, 'ok'),
     fail: (e) => {
       if (!(e instanceof AppError)) console.error(e)
-      add(e instanceof AppError ? e.message : '処理できませんでした。もう一度お試しください。', true)
+      // 入力の直しや読み込み直しで解決できるものは「注意」、それ以外は「エラー」として色を分ける
+      if (e instanceof AppError) add(e.message, [409, 422].includes(e.status) ? 'warn' : 'error')
+      else add('処理できませんでした。もう一度お試しください。', 'error')
     },
     confirm: (a) => new Promise((done) => setAsk({ ...a, done })),
   }))
@@ -285,16 +304,47 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
           <Button variant={ask.danger ? 'danger' : 'primary'} onClick={() => answer(true)}>{ask.ok}</Button>
         </>}>{ask.body}</Modal>
       )}
-      <div ref={box} popover="manual" aria-live="polite" className="no-print fixed inset-x-0 top-auto bottom-20 m-0 mx-auto w-full max-w-md space-y-2 bg-transparent px-3 md:bottom-6">
-        {toasts.map((t) => (
-          <div key={t.id} role={t.error ? 'alert' : 'status'} className="flex items-start gap-2 rounded-md bg-navy-900 px-3.5 py-2.5 text-sm text-white shadow-lg">
-            {t.error ? <AlertTriangle size={17} className="mt-0.5 shrink-0 text-amber-300" /> : <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-emerald-300" />}
-            <span className="flex-1">{t.error && <span className="sr-only">エラー: </span>}{t.text}</span>
-            <button type="button" aria-label="閉じる" onClick={() => close(t.id)}><X size={16} /></button>
-          </div>
-        ))}
+      <div ref={box} popover="manual" aria-live="polite" className="no-print fixed inset-x-0 top-auto bottom-20 m-0 mx-auto w-max max-w-full bg-transparent px-3 lg:bottom-6">
+        <div className="flex flex-col items-center gap-2">{toasts.map((t) => <ToastBox key={t.id} toast={t} close={close} />)}</div>
       </div>
     </Ctx.Provider>
+  )
+}
+
+// 文節で改行する機能がないブラウザでは、単語の切れ目(助詞や句読点は前の語に付ける)でだけ改行できるようにする
+const PHRASE = typeof CSS !== 'undefined' && CSS.supports('word-break', 'auto-phrase')
+function Phrase({ children }: { children: string }) {
+  if (PHRASE || !('Segmenter' in Intl)) return children
+  const words: string[] = []
+  for (const { segment } of new Intl.Segmenter('ja', { granularity: 'word' }).segment(children)) {
+    if (words.length && /^[ぁ-ん、。！？」』）・ー\s]+$/.test(segment)) words[words.length - 1] += segment
+    else words.push(segment)
+  }
+  return words.map((w, i) => <Fragment key={i}>{i > 0 && <wbr />}{w}</Fragment>)
+}
+
+/** 囲みの線が表示時間に合わせて左上から1周ぶん消えていき、消え終わると閉じる。カーソルを載せている間は止まる。 */
+function ToastBox({ toast: t, close }: { toast: Toast; close: (id: number) => void }) {
+  const line = useRef<SVGRectElement>(null)
+  const timer = useRef<Animation>(null)
+  const { color, icon: Icon, name, ms } = LEVEL[t.level]
+  useEffect(() => {
+    const a = line.current!.animate([{ strokeDashoffset: 0 }, { strokeDashoffset: -1 }], { duration: ms, fill: 'forwards' })
+    a.onfinish = () => close(t.id)
+    timer.current = a
+    return () => { a.onfinish = null; a.cancel() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t.id])
+  return (
+    <div role={t.level === 'ok' ? 'status' : 'alert'} data-level={t.level} onMouseEnter={() => timer.current?.pause()} onMouseLeave={() => timer.current?.play()}
+      className="relative flex max-w-full items-stretch bg-[#fff] text-[15px] leading-6 text-[#16191f] shadow-lg">
+      <svg aria-hidden className="pointer-events-none absolute inset-0 size-full">
+        <rect ref={line} x="1.5" y="1.5" fill="none" stroke={color} strokeWidth="3" pathLength={1} strokeDasharray="1 1" style={{ width: 'calc(100% - 3px)', height: 'calc(100% - 3px)' }} />
+      </svg>
+      <Icon size={20} className="mt-3.5 ml-4 shrink-0" style={{ color }} />
+      <span className="phrase min-w-0 py-3 pl-2.5">{name && <span className="sr-only">{name}</span>}<Phrase>{t.text}</Phrase></span>
+      <button type="button" aria-label="閉じる" className="ml-3 flex min-h-12 w-14 shrink-0 items-center justify-center hover:bg-[#eceef1]" onClick={() => close(t.id)}><X size={26} /></button>
+    </div>
   )
 }
 

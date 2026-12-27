@@ -4,10 +4,11 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { useDirectory } from '../auth'
 import { ActivityList } from '../components/activity'
 import { blockersOf, DueDate, isOverdue, TaskBoard, TaskForm, useTaskActions } from '../components/tasks'
+import { LinkText } from '../components/text'
 import { Button, Empty, Field, LoadError, Loading, Notice, PageHeader, Panel, PriorityTag, Select, TaskStatusTag } from '../components/ui'
 import { useTaskDescription, useTasks } from '../lib/data'
 import { fmtDateTime } from '../lib/date'
-import { fieldName, PRIORITY, TASK_STATUS } from '../lib/labels'
+import { PRIORITY, TASK_STATUS } from '../lib/labels'
 import type { Task } from '../lib/types'
 
 export const Tasks = () => <><PageHeader title="タスク" sub="閲覧できるすべてのプロジェクトのタスク" /><TaskBoard /></>
@@ -16,7 +17,7 @@ function Related({ list, empty }: { list: Task[]; empty: string }) {
   if (!list.length) return <p className="text-sm text-sub">{empty}</p>
   return (
     <ul className="divide-y divide-line rounded-md border border-line">
-      {list.map((t) => <li key={t.id}><Link to={`/tasks/${t.id}`} className="flex flex-wrap items-center justify-between gap-x-4 px-3 py-2 hover:bg-gray-50"><span className="min-w-0 break-words">{t.title}</span><span className="flex gap-4"><DueDate task={t} /><TaskStatusTag status={t.status} /></span></Link></li>)}
+      {list.map((t) => <li key={t.id}><Link to={`/tasks/${t.id}`} className="flex flex-wrap items-center justify-between gap-x-4 px-3 py-2 hover:bg-muted"><span className="min-w-0 break-words">{t.title}</span><span className="flex gap-4"><DueDate task={t} /><TaskStatusTag status={t.status} /></span></Link></li>)}
     </ul>
   )
 }
@@ -40,7 +41,7 @@ export function TaskPage() {
   const back = `/projects/${t.project_id}/todo/${t.field_id}`
   return (
     <>
-      <PageHeader title={t.title} sub={<><Link className="link" to={`/projects/${t.project_id}`}>{dir.projectName(t.project_id)}</Link> / <Link className="link" to={back}>{fieldName(t.field_id)}</Link></>}>
+      <PageHeader title={t.title} sub={<><Link className="link" to={`/projects/${t.project_id}`}>{dir.projectName(t.project_id)}</Link> / <Link className="link" to={back}>{dir.fieldName(t.field_id)}</Link></>}>
         {dir.canDeleteTask(t) && <Button variant="danger" icon={Trash2} onClick={() => void act.remove(t, () => void nav(back))}>削除</Button>}
         <Button icon={Copy} busy={act.busy} onClick={() => void act.duplicate(t)}>複製</Button>
         {dir.canEditTask(t) && <Button variant="primary" icon={Pencil} disabled={description.isPending} onClick={() => setEditing(true)}>編集</Button>}
@@ -48,7 +49,7 @@ export function TaskPage() {
       <div className="grid items-start gap-5 lg:grid-cols-[1fr_20rem]">
         <div className="min-w-0 space-y-5 max-lg:order-2">
           {waiting.length > 0 && t.status !== 'done' && <Notice><p className="font-medium">前提タスクが{waiting.length}件、完了していません。</p><p className="text-xs">{waiting.map((w) => `${w.title}（${TASK_STATUS[w.status]}）`).join('、')}</p></Notice>}
-          <Panel title="詳細説明">{description.isPending ? <span className="text-sub">読み込み中</span> : <p className="break-words whitespace-pre-wrap">{description.data || <span className="text-sub">詳細説明はありません。</span>}</p>}</Panel>
+          <Panel title="詳細説明">{description.isPending ? <span className="text-sub">読み込み中</span> : <p className="break-words whitespace-pre-wrap">{description.data ? <LinkText>{description.data}</LinkText> : <span className="text-sub">詳細説明はありません。</span>}</p>}</Panel>
           <Panel title="依存関係" action={<Link className="link text-xs" to={`/projects/${t.project_id}/dependencies`}>工程表を見る</Link>}>
             <p className="mb-4 flex items-center gap-2 font-medium">
               {t.status === 'done' ? <><CheckCircle2 size={17} className="text-ok" />このタスクは完了しています</> : waiting.length ? <><AlertTriangle size={17} className="text-warn" />前提タスクの完了を待っています</> : <><CheckCircle2 size={17} className="text-ok" />作業を開始できます</>}

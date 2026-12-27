@@ -6,6 +6,7 @@ import { MemberPage, Members } from './pages/Members'
 import { ActivityPage, CalendarPage, NotFound, Notifications, Settings } from './pages/Misc'
 import { ProjectActivity, ProjectCalendar, ProjectDependencies, ProjectHome, Projects, ProjectScope, ProjectTodo } from './pages/Projects'
 import { ProposalEdit, ProposalPage, Proposals } from './pages/Proposals'
+import { SpecEdit, SpecPage, Specs } from './pages/Specs'
 import { TaskPage, Tasks } from './pages/Tasks'
 
 function Crash() {
@@ -26,6 +27,10 @@ export const router = createBrowserRouter([
           { path: 'todo/:fieldId', element: <ProjectTodo /> },
           { path: 'dependencies', element: <ProjectDependencies /> },
           { path: 'calendar', element: <ProjectCalendar /> },
+          { path: 'specs', element: <Specs /> },
+          { path: 'specs/new', element: <SpecEdit key="new" /> },
+          { path: 'specs/:specId', element: <SpecPage /> },
+          { path: 'specs/:specId/edit', element: <SpecEdit key="edit" /> },
           { path: 'proposals', element: <Proposals /> },
           { path: 'activity', element: <ProjectActivity /> },
         ],

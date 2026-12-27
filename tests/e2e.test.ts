@@ -75,7 +75,7 @@ beforeAll(async () => {
     await c.auth.signInWithPassword({ email: 'owner@studio.internal', password: PW })
     await c.rpc('password_changed')
   }
-  browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox', '--no-proxy-server'] })
+  browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox', '--no-proxy-server'], env: { ...process.env, LC_ALL: 'C.UTF-8' } })
   ;[owner, mika, ken] = await Promise.all([open(), open(), open(true)])
 })
 afterAll(() => browser?.close())
@@ -207,6 +207,7 @@ describe('画面からの操作', { timeout: 60_000 }, () => {
     await button(owner, '予定を追加').click()
     const m = modal(owner)
     await field(m, '予定名').fill(`打ち合わせ${n}`)
+    await field(m, '開始日').fill(day(1))
     await m.getByText('終日', { exact: true }).click()
     await m.getByText(`健${n}`).click()
     await button(m, '追加').click()
@@ -219,7 +220,14 @@ describe('画面からの操作', { timeout: 60_000 }, () => {
 
   it('スマホで通知を開くと、対象の画面に移動して既読になる', async () => {
     await go(ken, '/notifications')
-    await ken.getByRole('button', { name: new RegExp(`打ち合わせ${n}`) }).or(ken.getByRole('button', { name: new RegExp(GAME) })).first().waitFor()
+    // 予定の通知を開くと、その予定が表示される
+    await ken.locator('li', { hasText: `予定に追加されました「打ち合わせ${n}」` }).getByRole('button').first().click()
+    await ken.waitForURL(/\/calendar/)
+    await modal(ken).waitFor()
+    expect(await field(modal(ken), '予定名').inputValue()).toBe(`打ち合わせ${n}`)
+    await go(ken, '/notifications')
+    await ken.getByRole('heading', { name: '通知' }).waitFor()
+    expect(await ken.getByText('プロジェクトに追加されました').count()).toBe(0)
     await go(owner, `/projects/${project}/todo/sound`)
     await newTask(owner, `波音${n}`, { who: `健${n}`, due: day(1) })
     const note = ken.locator('li', { hasText: `担当タスクに登録されました「波音${n}」` }).getByRole('button').first()
@@ -230,6 +238,119 @@ describe('画面からの操作', { timeout: 60_000 }, () => {
     await go(ken, '/notifications')
     await ken.locator('li', { hasText: `担当タスクに登録されました「波音${n}」` }).waitFor()
     expect(await ken.locator('li', { hasText: `担当タスクに登録されました「波音${n}」` }).getByText('未読', { exact: true }).count()).toBe(0)
+  })
+
+  it('左のメニューはアイコンだけを表示し、カーソルを載せると開いて右側が暗くなる', async () => {
+    await go(owner, '/')
+    await owner.locator('#splash').waitFor({ state: 'detached' })
+    await owner.mouse.move(700, 400)
+    const rail = owner.locator('aside').first(), dim = owner.locator('[data-dim]')
+    await expect.poll(async () => (await rail.boundingBox())!.width).toBe(64)
+    expect(await dim.evaluate((e) => getComputedStyle(e).opacity)).toBe('0')
+    const y = (await rail.getByRole('link', { name: 'カレンダー' }).boundingBox())!.y
+    await owner.mouse.move(30, 300)
+    await expect.poll(async () => (await rail.boundingBox())!.width).toBe(240)
+    await expect.poll(() => dim.evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
+    expect((await rail.getByRole('link', { name: 'カレンダー' }).boundingBox())!.y).toBe(y) // 開いてもアイコンが動かない
+    expect(await rail.locator('[data-account]').evaluate((e) => parseFloat(getComputedStyle(e).borderRadius))).toBeGreaterThan(8)
+    await rail.getByRole('link', { name: 'カレンダー' }).click()
+    await owner.waitForURL(/calendar/)
+    await owner.mouse.move(700, 400)
+    await expect.poll(async () => (await rail.boundingBox())!.width).toBe(64)
+  })
+
+  it('起動時にアイコンを中央に表示してから、画面に切り替わる', async () => {
+    await owner.goto(`${URL_}/`, { waitUntil: 'domcontentloaded' })
+    const b = (await owner.locator('#splash .logo').boundingBox())!
+    expect([Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2)]).toEqual([680, 425])
+    await owner.locator('#splash').waitFor({ state: 'detached' })
+    await sees(owner, 'スタジオ全体の状況')
+    expect(await owner.title()).toBe('I-TO')
+  })
+
+  it('月のカレンダーは縦のスクロールで前後の月へつながる', async () => {
+    const month = (add: number) => { const [y, m] = day(0).split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + add, 1)); return [d.getUTCFullYear(), d.getUTCMonth() + 1] }
+    const title = (add: number) => { const [y, m] = month(add); return owner.getByRole('heading', { name: `${y}年${m}月`, exact: true }) }
+    await go(owner, '/calendar?view=month')
+    const flow = owner.locator('[data-flow]')
+    await title(0).waitFor()
+    await flow.evaluate((e) => e.scrollBy(0, 132 * 5))
+    await title(1).waitFor()
+    await flow.evaluate((e) => e.scrollBy(0, -132 * 8))
+    await title(-1).waitFor()
+    await button(owner, '今日').click()
+    await title(0).waitFor()
+    await button(owner, '次へ').click()
+    await title(1).waitFor()
+    // 同じ日が2つ表示されない
+    const dates = await owner.locator('[data-date]').evaluateAll((e) => e.map((x) => (x as HTMLElement).dataset.date))
+    expect(new Set(dates).size).toBe(dates.length)
+  })
+
+  it('お知らせは白い四角に重要度の色の線で表示し、線が1周して消えると閉じる', async () => {
+    await go(owner, '/settings?tab=fields')
+    await owner.getByLabel('新しい担当分野').fill('企画')
+    await button(owner, '追加').click()
+    const warn = owner.locator('[popover] [data-level=warn]')
+    await warn.waitFor()
+    const look = await warn.evaluate((e) => ({ bg: getComputedStyle(e).backgroundColor, radius: getComputedStyle(e).borderRadius, line: e.querySelector('rect')!.getAnimations()[0].effect!.getComputedTiming().duration, h: e.clientHeight, close: e.querySelector('button')!.getBoundingClientRect() }))
+    expect(look).toMatchObject({ bg: 'rgb(255, 255, 255)', radius: '0px', line: 8000 })
+    expect(look.h).toBeLessThan(56) // 1行に収まる
+    expect(Math.min(look.close.width, look.close.height)).toBeGreaterThanOrEqual(44)
+    await warn.waitFor({ state: 'detached', timeout: 9500 })
+    // 複数出ても、それぞれの残り時間は巻き戻らない
+    await owner.getByLabel('新しい担当分野').fill(`実装${n}`)
+    await button(owner, '追加').click()
+    await said(owner, `「実装${n}」を追加しました。`)
+  })
+
+  it('追加した担当分野が、ToDoとタスクで使える', async () => {
+    await go(mika, `/projects/${project}`)
+    await mika.getByRole('link', { name: `実装${n}` }).first().click()
+    await mika.getByRole('heading', { name: `実装${n}のToDo` }).waitFor()
+    await mika.mouse.move(700, 400)
+    await newTask(mika, `移動処理${n}`)
+    await mika.locator('main').getByText(`移動処理${n}`).first().waitFor()
+  })
+
+  it('仕様書を追加でき、URLを開けて、添付をダウンロードできる', async () => {
+    await go(mika, `/projects/${project}/specs`)
+    await button(mika, '仕様書を追加').click()
+    await field(mika, '仕様書の名前').fill(`本棚${n}`)
+    await field(mika, '本文').fill('# 並べ方\n- 背の順\n参考（https://example.com/a?b=1）。')
+    await mika.locator('input[type=file]').setInputFiles({ name: '寸法.txt', mimeType: 'text/plain', buffer: Buffer.from('幅90') })
+    await button(mika, '保存').click()
+    await said(mika, '仕様書を追加しました。')
+    await mika.getByRole('heading', { name: '並べ方' }).waitFor()
+    const link = mika.getByRole('link', { name: 'https://example.com/a?b=1' })
+    expect(await link.getAttribute('href')).toBe('https://example.com/a?b=1')
+    expect(await link.getAttribute('target')).toBe('_blank')
+    const f = await save(mika, () => mika.getByRole('button', { name: /寸法\.txt/ }).click())
+    expect([f.name, readFileSync(f.path, 'utf8')]).toEqual(['寸法.txt', '幅90'])
+    await go(owner, `/projects/${project}/specs`)
+    await owner.getByRole('link', { name: new RegExp(`本棚${n}`) }).click()
+    await owner.locator('main').getByRole('link', { name: '編集', exact: true }).click()
+    await field(owner, '本文').fill('改訂')
+    await button(owner, '保存').click()
+    await mika.getByText('改訂', { exact: true }).waitFor()
+  })
+
+  it('アイコン画像、明暗、アクセントカラーを自分で変えられ、文字の白黒が切り替わる', async () => {
+    await go(mika, '/settings')
+    await mika.locator('input[type=file]').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: Buffer.from(await mika.screenshot()) })
+    await said(mika, 'アイコンを変更しました。')
+    await mika.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('aside [data-account] img')].some((i) => i.naturalWidth > 0 && i.naturalWidth === i.naturalHeight))
+    await go(mika, '/settings?tab=display')
+    await mika.locator('aside > div').waitFor()
+    const colors = () => mika.evaluate(() => { const s = getComputedStyle(document.querySelector('aside > div') ?? document.body); return [s.backgroundColor, s.color, document.documentElement.dataset.theme] })
+    expect(await colors()).toEqual(['rgb(29, 43, 69)', 'rgb(255, 255, 255)', 'light'])
+    await button(mika, 'ダーク').click()
+    await button(mika, 'マスタード').click()
+    expect(await colors()).toEqual(['rgb(217, 180, 74)', 'rgb(17, 17, 17)', 'dark'])
+    await mika.waitForTimeout(900)
+    await mika.evaluate(() => localStorage.removeItem('studio-display')) // 別の端末でログインした状態
+    await go(mika, '/')
+    await expect.poll(colors).toEqual(['rgb(217, 180, 74)', 'rgb(17, 17, 17)', 'dark'])
   })
 
   let proposal = ''

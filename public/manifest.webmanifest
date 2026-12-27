@@ -1,6 +1,6 @@
 {
-  "name": "スタジオ業務管理",
-  "short_name": "業務管理",
+  "name": "I-TO",
+  "short_name": "I-TO",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f5f6f8",
@@ -15,11 +15,6 @@
       "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png"
-    },
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
     }
   ]
 }

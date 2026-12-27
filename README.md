@@ -1,4 +1,4 @@
-# スタジオ業務管理システム
+# I-TO
 
 インディーゲーム開発スタジオ向けの業務管理システムです。複数のゲームタイトルと複数のメンバーを、Webブラウザ・スマートフォン・Windows用ソフトから同時に管理できます。
 
@@ -16,6 +16,7 @@
 | 日々の使い方と運用 | [docs/06-manual.md](docs/06-manual.md) |
 | テスト項目と結果 | [docs/07-tests.md](docs/07-tests.md) |
 | Windows版の配布と更新 | [docs/08-windows.md](docs/08-windows.md) |
+| 1.0.0 から 1.1.1 への更新 | [docs/09-update-1.1.md](docs/09-update-1.1.md) |
 
 ## 構成
 

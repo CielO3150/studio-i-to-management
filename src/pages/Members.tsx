@@ -1,14 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Copy, KeyRound, Pencil, Plus, RefreshCw, UserX } from 'lucide-react'
+import { Copy, KeyRound, Pencil, Plus, RefreshCw, Tags, UserX } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useDirectory } from '../auth'
 import { ActivityList } from '../components/activity'
 import { TaskRows } from '../components/tasks'
-import { Button, CheckList, Empty, Field, LoadError, Loading, Modal, Notice, PageHeader, Panel, SearchBox, Select, Tag, useAction, useFeedback } from '../components/ui'
+import { Avatar, Button, CheckList, Empty, Field, LoadError, Loading, Modal, Notice, PageHeader, Panel, SearchBox, Select, Tag, useAction, useFeedback } from '../components/ui'
 import { useLoginIds, useProfiles, useTasks } from '../lib/data'
 import { dateOf, fmtDate } from '../lib/date'
-import { ACCOUNT_STATUS, fieldName, FIELDS } from '../lib/labels'
+import { ACCOUNT_STATUS } from '../lib/labels'
 import { adminMembers, rpc } from '../lib/supabase'
 import type { Profile, Role } from '../lib/types'
 
@@ -22,7 +22,7 @@ function makePassword() {
 }
 
 export function Members() {
-  const { me, active, projects } = useDirectory()
+  const { me, active, projects, fields, fieldName } = useDirectory()
   const q = useProfiles()
   const logins = useLoginIds(me.admin).data
   const [text, setText] = useState('')
@@ -34,23 +34,23 @@ export function Members() {
   const th = 'px-4 py-2 text-left text-xs font-medium whitespace-nowrap text-sub'
   return (
     <>
-      <PageHeader title="メンバー" sub={`${active.length}人`}>{me.admin && <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>メンバーを登録</Button>}</PageHeader>
+      <PageHeader title="メンバー" sub={`${active.length}人`}>{me.admin && <Link to="/settings?tab=fields"><Button icon={Tags} tabIndex={-1}>担当分野を管理</Button></Link>}{me.admin && <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>メンバーを登録</Button>}</PageHeader>
       <div className="mb-4 flex flex-wrap gap-2">
         <SearchBox className="w-full md:w-64" label="名前・役職で検索" value={text} onChange={setText} />
-        <Select className="md:w-auto" label="担当分野" empty="全分野" options={[...FIELDS]} value={field} onChange={setField} />
+        <Select className="md:w-auto" label="担当分野" empty="全分野" options={fields} value={field} onChange={setField} />
       </div>
       <div className="panel overflow-hidden">
         {!rows.length && <Empty>条件に合うメンバーはいません。</Empty>}
         {rows.length > 0 && <table className="w-full max-md:block">
-          <thead className="border-b border-line bg-gray-50 max-md:sr-only"><tr><th className={th}>名前</th>{me.admin && <th className={th}>ログインID</th>}<th className={th}>担当分野</th><th className={th}>参加プロジェクト</th><th className={th}>権限</th><th className={th}>状態</th></tr></thead>
+          <thead className="border-b border-line bg-muted max-md:sr-only"><tr><th className={th}>名前</th>{me.admin && <th className={th}>ログインID</th>}<th className={th}>担当分野</th><th className={th}>参加プロジェクト</th><th className={th}>権限</th><th className={th}>状態</th></tr></thead>
           <tbody className="divide-y divide-line max-md:block">
             {rows.map((p) => {
               const joined = projects.filter((x) => x.project_members.some((m) => m.profile_id === p.id))
               return (
-                <tr key={p.id} className="hover:bg-gray-50 max-md:block max-md:space-y-1 max-md:px-4 max-md:py-3 md:[&>td]:px-4 md:[&>td]:py-2.5">
-                  <td className="max-md:block"><Link to={`/members/${p.id}`} className="font-medium hover:underline">{p.name}</Link><div className="text-xs text-sub">{p.title || '役職未設定'}</div></td>
+                <tr key={p.id} className="hover:bg-muted max-md:block max-md:space-y-1 max-md:px-4 max-md:py-3 md:[&>td]:px-4 md:[&>td]:py-2.5">
+                  <td className="max-md:block"><div className="flex items-center gap-3"><Avatar profile={p} size={34} /><div className="min-w-0"><Link to={`/members/${p.id}`} className="font-medium hover:underline">{p.name}</Link>{p.title && <div className="text-xs text-sub">{p.title}</div>}</div></div></td>
                   {me.admin && <td className="text-xs max-md:block"><span className="text-sub md:hidden">ログインID: </span>{logins?.get(p.id)}</td>}
-                  <td className="max-md:block"><div className="flex flex-wrap gap-1">{p.member_fields.map((f) => <Tag key={f.field_id}>{fieldName(f.field_id)}</Tag>)}{!p.member_fields.length && <span className="text-xs text-sub">担当分野なし</span>}</div></td>
+                  <td className="max-md:block"><div className="flex flex-wrap gap-1">{p.member_fields.map((f) => <Tag key={f.field_id}>{fieldName(f.field_id)}</Tag>)}</div></td>
                   <td className="max-w-72 text-xs max-md:block">{joined.map((x) => x.name).join('、') || <span className="text-sub">参加プロジェクトなし</span>}</td>
                   <td className="text-xs whitespace-nowrap max-md:mr-3 max-md:inline-block">{ROLES[p.role]}</td>
                   <td className="text-xs whitespace-nowrap max-md:inline-block"><Tag strong={p.status === 'active'}>{ACCOUNT_STATUS[p.status]}</Tag></td>
@@ -67,7 +67,7 @@ export function Members() {
 
 function Issued({ login, password, title, onClose }: { login: string; password: string; title: string; onClose: () => void }) {
   const { toast, fail } = useFeedback()
-  const text = `スタジオ業務管理\nURL: ${window.studioDesktop ? '（Web版のURLを追記）' : location.origin}\nログインID: ${login}\n初期パスワード: ${password}`
+  const text = `I-TO\nURL: ${window.studioDesktop ? '（Web版のURLを追記）' : location.origin}\nログインID: ${login}\n初期パスワード: ${password}`
   return (
     <Modal title={title} onClose={onClose} footer={<><Button icon={Copy} onClick={() => void navigator.clipboard.writeText(text).then(() => toast('コピーしました。'), fail)}>案内文をコピー</Button><Button variant="primary" onClick={onClose}>閉じる</Button></>}>
       <Notice>パスワードはこの画面でしか表示されません。閉じる前に本人へ伝えてください。</Notice>
@@ -79,7 +79,7 @@ function Issued({ login, password, title, onClose }: { login: string; password: 
 
 function MemberForm({ member: p, login: current = '', onClose }: { member?: Profile; login?: string; onClose: () => void }) {
   const qc = useQueryClient()
-  const { projects } = useDirectory()
+  const { projects, fields } = useDirectory()
   const [run, busy] = useAction()
   const [login, setLogin] = useState(current)
   const [password, setPassword] = useState(makePassword)
@@ -111,7 +111,7 @@ function MemberForm({ member: p, login: current = '', onClose }: { member?: Prof
         <Field label="ログインID" required hint="半角英小文字・数字と . _ - の3〜32文字"><input className="input" required autoCapitalize="none" autoComplete="off" spellCheck={false} pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,31}" value={login} onChange={(e) => setLogin(e.target.value)} /></Field>
         <Field label="権限" hint="代表者は、すべてのプロジェクトとメンバーを管理できます"><Select value={f.role} options={ROLES} onChange={(v) => set({ role: v })} /></Field>
         {!p && <div className="md:col-span-2"><Field label="初期パスワード" required hint="10文字以上"><span className="flex gap-2"><input className="input font-mono" required minLength={10} maxLength={72} autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} /><Button icon={RefreshCw} onClick={() => setPassword(makePassword())}>作り直す</Button></span></Field></div>}
-        <div><div className="mb-1 text-xs font-medium text-sub">担当分野（複数選択可）</div><CheckList label="担当分野" options={[...FIELDS]} value={f.field_ids} onChange={(v) => set({ field_ids: v })} /></div>
+        <div><div className="mb-1 text-xs font-medium text-sub">担当分野（複数選択可）</div><CheckList label="担当分野" options={fields} value={f.field_ids} onChange={(v) => set({ field_ids: v })} /></div>
         <div><div className="mb-1 text-xs font-medium text-sub">参加プロジェクト（複数選択可）</div><CheckList label="参加プロジェクト" options={projects} value={f.project_ids} onChange={(v) => set({ project_ids: v })} empty="プロジェクトがありません" /></div>
       </div>
     </Modal>
@@ -120,7 +120,7 @@ function MemberForm({ member: p, login: current = '', onClose }: { member?: Prof
 
 export function MemberPage() {
   const { memberId } = useParams()
-  const { me, profiles, projects } = useDirectory()
+  const { me, profiles, projects, fieldName } = useDirectory()
   const q = useProfiles()
   const qc = useQueryClient()
   const nav = useNavigate()
@@ -149,7 +149,7 @@ export function MemberPage() {
   const manage = me.admin && p.status !== 'deleted'
   return (
     <>
-      <PageHeader title={p.name} sub={p.title || '役職未設定'}>
+      <PageHeader title={<span className="flex items-center gap-3"><Avatar profile={p} size={48} />{p.name}</span>} sub={p.title}>
         {manage && <Button icon={KeyRound} busy={busy} onClick={() => void reissue()}>パスワード再発行</Button>}
         {manage && <Button variant="primary" icon={Pencil} onClick={() => setEditing(true)}>編集</Button>}
       </PageHeader>
@@ -159,11 +159,11 @@ export function MemberPage() {
             <dl className="grid grid-cols-[6.5rem_1fr] gap-y-2">
               {login && <><dt className="text-sub">ログインID</dt><dd className="break-all">{login}</dd></>}
               <dt className="text-sub">権限</dt><dd>{ROLES[p.role]}</dd><dt className="text-sub">状態</dt><dd>{ACCOUNT_STATUS[p.status]}</dd>
-              <dt className="text-sub">担当分野</dt><dd className="flex flex-wrap gap-1">{p.member_fields.map((f) => <Tag key={f.field_id}>{fieldName(f.field_id)}</Tag>)}{!p.member_fields.length && 'なし'}</dd>
+              <dt className="text-sub">担当分野</dt><dd className="flex flex-wrap gap-1">{p.member_fields.map((f) => <Tag key={f.field_id}>{fieldName(f.field_id)}</Tag>)}</dd>
               <dt className="text-sub">登録日</dt><dd className="tabular-nums">{fmtDate(dateOf(p.created_at))}</dd>
             </dl>
           </Panel>
-          <Panel title="参加プロジェクト" flush>{!joined.length ? <Empty>参加プロジェクトはありません。</Empty> : <ul className="divide-y divide-line">{joined.map((x) => <li key={x.id}><Link to={`/projects/${x.id}`} className="flex justify-between gap-3 px-4 py-2 hover:bg-gray-50"><span className="min-w-0 break-words">{x.name}</span><span className="shrink-0 text-xs text-sub">{x.project_members.find((m) => m.profile_id === p.id)?.role === 'lead' ? '責任者' : 'メンバー'}</span></Link></li>)}</ul>}</Panel>
+          <Panel title="参加プロジェクト" flush>{!joined.length ? <Empty>参加プロジェクトはありません。</Empty> : <ul className="divide-y divide-line">{joined.map((x) => <li key={x.id}><Link to={`/projects/${x.id}`} className="flex justify-between gap-3 px-4 py-2 hover:bg-muted"><span className="min-w-0 break-words">{x.name}</span><span className="shrink-0 text-xs text-sub">{x.project_members.find((m) => m.profile_id === p.id)?.role === 'lead' ? '責任者' : 'メンバー'}</span></Link></li>)}</ul>}</Panel>
           {manage && p.id !== me.id && <Panel title="アカウントの停止・削除"><div className="flex flex-wrap gap-2">
             {p.status === 'active' ? <Button icon={UserX} busy={busy} onClick={() => void suspend()}>停止</Button> : <Button busy={busy} onClick={() => void act('resume', 'アカウントを再開しました。')}>再開</Button>}
             <Button variant="danger" busy={busy} onClick={() => void remove()}>削除</Button></div></Panel>}

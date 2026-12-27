@@ -7,3 +7,4 @@ release
 supabase/.temp
 supabase/.branches
 backups
+*.tsbuildinfo

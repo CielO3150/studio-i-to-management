@@ -1,16 +1,19 @@
-/** 画像を長辺1200pxのWebPに縮小する。容量は1枚あたり数百KBに収まる。 */
-export async function shrinkImage(file: File): Promise<Blob> {
+/** 画像をWebPに縮小する。square を指定すると、中央を正方形に切り抜く。 */
+export async function shrinkImage(file: File, size = 1200, square = false): Promise<Blob> {
   const img = await createImageBitmap(file)
-  const scale = Math.min(1, 1200 / Math.max(img.width, img.height))
+  const scale = Math.min(1, size / (square ? Math.min(img.width, img.height) : Math.max(img.width, img.height)))
   const canvas = document.createElement('canvas')
-  canvas.width = Math.round(img.width * scale)
-  canvas.height = Math.round(img.height * scale)
-  canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
+  const w = Math.round(img.width * scale), h = Math.round(img.height * scale)
+  canvas.width = square ? Math.min(w, h) : w
+  canvas.height = square ? Math.min(w, h) : h
+  canvas.getContext('2d')!.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h)
   return new Promise((ok, ng) => canvas.toBlob((b) => (b ? ok(b) : ng(new Error('画像を変換できません'))), 'image/webp', 0.82))
 }
 
-export function download(name: string, body: string, type: string) {
-  const url = URL.createObjectURL(new Blob([body], { type }))
+export const fmtSize = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`)
+
+export function download(name: string, body: string | Blob, type = '') {
+  const url = URL.createObjectURL(typeof body === 'string' ? new Blob([body], { type }) : body)
   const a = document.createElement('a')
   a.href = url
   a.download = name

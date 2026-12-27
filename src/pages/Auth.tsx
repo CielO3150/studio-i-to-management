@@ -30,7 +30,7 @@ export function Login() {
         {error && <div role="alert"><Notice>{error}</Notice></div>}
         <Field label="ログインID"><input className="input" autoComplete="username" autoCapitalize="none" spellCheck={false} required autoFocus value={id} onChange={(e) => setId(e.target.value)} /></Field>
         <Field label="パスワード"><input className="input" type="password" autoComplete="current-password" required value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
-        <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-navy-800" checked={keep} onChange={(e) => setKeep(e.target.checked)} />ログイン状態を維持する</label>
+        <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-(--accent)" checked={keep} onChange={(e) => setKeep(e.target.checked)} />ログイン状態を維持する</label>
         <Button type="submit" variant="primary" busy={busy} className="w-full">ログイン</Button>
         <p className="text-xs text-sub">IDとパスワードは代表者が発行します。忘れた場合は、代表者に再発行を依頼してください。</p>
       </form>

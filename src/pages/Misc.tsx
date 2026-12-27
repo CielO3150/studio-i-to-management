@@ -1,18 +1,19 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCheck, Download, FileDown, RefreshCw, RotateCcw, Trash2, Upload } from 'lucide-react'
+import { Check, CheckCheck, Download, FileDown, ImageUp, Pencil, Plus, RefreshCw, RotateCcw, Trash2, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useDirectory } from '../auth'
 import { ActivityList } from '../components/activity'
 import { CalendarView } from '../components/calendar'
-import { Button, cx, Empty, Field, LoadError, Loading, Notice, PageHeader, Panel, Select, Tabs, useAction, useFeedback } from '../components/ui'
-import { useNotifications } from '../lib/data'
+import { Avatar, Button, cx, Empty, Field, LoadError, Loading, Notice, PageHeader, Panel, Select, Tabs, useAction, useFeedback } from '../components/ui'
+import { useNotifications, useTasks } from '../lib/data'
 import { fmtAgo, fmtDateTime, today } from '../lib/date'
-import { download, toCsv } from '../lib/files'
-import { ENTITY, fieldName, PRIORITY, PROPOSAL_SECTIONS, PROPOSAL_STATUS, TASK_STATUS } from '../lib/labels'
+import { download, shrinkImage, toCsv } from '../lib/files'
+import { ENTITY, PRIORITY, PROPOSAL_SECTIONS, PROPOSAL_STATUS, TASK_STATUS } from '../lib/labels'
 import { useParamState } from '../lib/params'
 import { AppError, rpc, supabase, toAppError } from '../lib/supabase'
-import type { Notification, Proposal, Task } from '../lib/types'
+import { ACCENTS, applyDisplay, DEFAULT_DISPLAY, palette, savedDisplay, THEMES, type Display } from '../lib/theme'
+import type { Notification, Proposal, SpecDetail, SpecFile, Task } from '../lib/types'
 import { PasswordForm } from './Auth'
 
 export const CalendarPage = () => <><PageHeader title="カレンダー" /><CalendarView /></>
@@ -53,8 +54,8 @@ export function Notifications() {
   const open = (n: Notification) => {
     if (!n.read_at) void mark([n.id])
     if (n.task_id) void nav(`/tasks/${n.task_id}`)
-    else if (n.proposal_id) void nav(`/proposals/${n.proposal_id}`)
-    else if (n.project_id) void nav(`/projects/${n.project_id}`)
+    else if (n.event_id && n.type !== 'event_deleted') void nav(`/calendar?event=${n.event_id}`)
+    else void nav('/calendar')
   }
   return (
     <>
@@ -65,9 +66,9 @@ export function Notifications() {
       <div className="panel overflow-hidden">
         {!rows.length ? <Empty>{tab === 'unread' ? '未読の通知はありません。' : '通知はまだありません。'}</Empty> : (
           <ul className="divide-y divide-line">{rows.map((n) => (
-            <li key={n.id} className={cx('flex items-center gap-2 pr-3', !n.read_at && 'bg-navy-50')}>
+            <li key={n.id} className={cx('flex items-center gap-2 pr-3', !n.read_at && 'bg-accent-soft')}>
               <button type="button" className="min-w-0 flex-1 px-4 py-3 text-left hover:underline" onClick={() => open(n)}>
-                <span className="flex flex-wrap items-center gap-x-2">{!n.read_at && <span className="rounded-sm bg-navy-800 px-1.5 text-xs leading-5 text-white">未読</span>}<span className={cx(!n.read_at && 'font-bold')}>{n.title}</span></span>
+                <span className="flex flex-wrap items-center gap-x-2">{!n.read_at && <span className="rounded-sm bg-accent px-1.5 text-xs leading-5 text-on-accent">未読</span>}<span className={cx(!n.read_at && 'font-bold')}>{n.title}</span></span>
                 <span className="block break-words">{n.body}</span>
                 <span className="block text-xs text-sub">{[projectName(n.project_id), fmtAgo(n.created_at)].filter(Boolean).join(' / ')}</span>
               </button>
@@ -80,33 +81,34 @@ export function Notifications() {
   )
 }
 
-const SECTIONS = { account: 'アカウント', data: 'バックアップ・出力', trash: 'ゴミ箱', app: 'アプリ' }
+const SECTIONS = { account: 'アカウント', display: '表示', fields: '担当分野', data: 'バックアップ・出力', trash: 'ゴミ箱', app: 'アプリ' }
 export function Settings() {
   const { me } = useDirectory()
   const [params, setParams] = useSearchParams()
-  const items = Object.fromEntries(Object.entries(SECTIONS).filter(([k]) => me.admin || k !== 'trash')) as typeof SECTIONS
+  const items = Object.fromEntries(Object.entries(SECTIONS).filter(([k]) => me.admin || !['trash', 'fields'].includes(k))) as typeof SECTIONS
   const tab = (params.get('tab') ?? 'account') as keyof typeof SECTIONS
   return (
     <>
       <PageHeader title="設定" />
       <div className="mb-5 max-w-full overflow-x-auto"><Tabs label="設定の項目" value={tab} items={items} onChange={(v) => setParams({ tab: v }, { replace: true })} /></div>
-      {tab === 'data' ? <DataSection /> : tab === 'trash' && me.admin ? <Trash /> : tab === 'app' ? <AppSection /> : <Account />}
+      {tab === 'display' ? <DisplaySection /> : tab === 'fields' && me.admin ? <FieldSection /> : tab === 'data' ? <DataSection /> : tab === 'trash' && me.admin ? <Trash /> : tab === 'app' ? <AppSection /> : <Account />}
     </>
   )
 }
 
 function Account() {
-  const { me } = useDirectory()
+  const { me, fieldName } = useDirectory()
   const qc = useQueryClient()
   const [run, busy] = useAction()
   const [name, setName] = useState(me.name)
   return (
     <div className="grid max-w-4xl items-start gap-5 md:grid-cols-2">
+      <Panel title="アイコン" className="md:col-span-2"><AvatarForm /></Panel>
       <Panel title="自分の情報">
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void run(async () => { await rpc('update_my_name', { p_name: name }); await qc.invalidateQueries() }, '名前を変更しました。') }}>
           <Field label="ログインID" hint="変更は代表者に依頼してください"><input className="input" value={me.loginId} disabled /></Field>
           <Field label="名前" required><input className="input" required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="担当分野"><input className="input" disabled value={me.profile.member_fields.map((f) => fieldName(f.field_id)).join('、') || 'なし'} /></Field>
+          <Field label="担当分野"><input className="input" disabled value={me.profile.member_fields.map((f) => fieldName(f.field_id)).join('、')} /></Field>
           <Button type="submit" busy={busy} disabled={name.trim() === me.name || !name.trim()}>名前を保存</Button>
         </form>
       </Panel>
@@ -116,8 +118,123 @@ function Account() {
   )
 }
 
+function AvatarForm() {
+  const { me } = useDirectory()
+  const qc = useQueryClient()
+  const [run, busy] = useAction()
+  const file = useRef<HTMLInputElement>(null)
+  const current = me.profile.avatar_path
+  const store = supabase.storage.from('avatars')
+  const save = async (f: File | null) => {
+    await run(async () => {
+      let path: string | null = null
+      if (f) {
+        const blob = await shrinkImage(f, 256, true).catch(() => { throw new AppError('この画像は読み込めません。PNG・JPEG・WebP を選択してください。') })
+        path = `${me.id}/${crypto.randomUUID()}.webp`
+        const { error } = await store.upload(path, blob, { contentType: 'image/webp', cacheControl: '31536000' })
+        if (error) throw new AppError('画像を保存できませんでした。通信を確認して、もう一度お試しください。')
+      }
+      await rpc('set_my_avatar', { p_path: path })
+      if (current) await store.remove([current])
+    }, f ? 'アイコンを変更しました。' : 'アイコンの画像を削除しました。')
+    await Promise.all([qc.invalidateQueries({ queryKey: ['me'] }), qc.invalidateQueries({ queryKey: ['profiles'] })])
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-5">
+      <Avatar profile={me.profile} size={80} />
+      <div>
+        <div className="flex flex-wrap gap-2">
+          <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden aria-label="アイコンの画像" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void save(f) }} />
+          <Button icon={ImageUp} busy={busy} onClick={() => file.current?.click()}>{current ? '画像を変更' : '画像を選択'}</Button>
+          {current && <Button variant="ghost" busy={busy} onClick={() => void save(null)}>画像を削除</Button>}
+        </div>
+        <p className="mt-2 text-xs text-sub">中央を正方形に切り抜き、丸く表示します。ほかのメンバーにも表示されます。</p>
+      </div>
+    </div>
+  )
+}
+
+function DisplaySection() {
+  const { fail } = useFeedback()
+  const [d, setD] = useState(savedDisplay)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const change = (patch: Partial<Display>) => {
+    const next = { ...d, ...patch }
+    setD(next)
+    applyDisplay(next)
+    // 色を選んでいる途中は何度も変わるため、止まってから保存する
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => void rpc('save_my_display', { p_theme: next.theme, p_accent: next.accent }).catch(fail), 500)
+  }
+  const custom = !ACCENTS.some(([c]) => c === d.accent)
+  const swatch = (c: string) => { const p = palette(c, false); return { background: p['--accent'], color: p['--on-accent'] } }
+  return (
+    <div className="max-w-2xl space-y-5">
+      <Panel title="画面の明るさ"><Tabs label="画面の明るさ" value={d.theme} items={THEMES} onChange={(theme) => change({ theme })} /></Panel>
+      <Panel title="アクセントカラー">
+        <div role="group" aria-label="アクセントカラー" className="flex flex-wrap gap-2.5">
+          {ACCENTS.map(([c, name]) => (
+            <button key={c} type="button" title={name} aria-label={name} aria-pressed={d.accent === c} onClick={() => change({ accent: c })} style={swatch(c)}
+              className={cx('flex size-11 items-center justify-center rounded-md border border-line', d.accent === c && 'outline-2 outline-offset-2 outline-ink')}>{d.accent === c && <Check size={20} />}</button>
+          ))}
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2.5"><input type="color" value={d.accent} onChange={(e) => change({ accent: e.target.value.toLowerCase() })} className={cx('h-11 w-16 cursor-pointer rounded-md border border-line bg-surface p-1', custom && 'outline-2 outline-offset-2 outline-ink')} />好きな色を選ぶ</label>
+          <Button small variant="ghost" onClick={() => change({ accent: DEFAULT_DISPLAY.accent })}>最初の色に戻す</Button>
+        </div>
+        <p className="mt-4 text-xs text-sub">メニューやボタンの色が変わります。上に載る文字は、読みやすい方の白か黒に自動で切り替わります。設定は自分の画面だけに反映され、ほかの端末でも同じ見た目になります。</p>
+      </Panel>
+    </div>
+  )
+}
+
+function FieldSection() {
+  const { fields, active } = useDirectory()
+  const tasks = useTasks().data ?? []
+  const qc = useQueryClient()
+  const { confirm } = useFeedback()
+  const [run, busy] = useAction()
+  const [name, setName] = useState('')
+  const [edit, setEdit] = useState<{ id: string; name: string } | null>(null)
+  const act = async (job: () => Promise<unknown>, done: string) => {
+    const ok = await run(job, done)
+    await Promise.all(['fields', 'profiles', 'me'].map((k) => qc.invalidateQueries({ queryKey: [k] })))
+    return ok
+  }
+  const add = async () => { if (await act(() => rpc('save_field', { p_id: null, p_name: name }), `担当分野「${name.trim()}」を追加しました。`)) setName('') }
+  const rename = async () => { if (edit && await act(() => rpc('save_field', { p_id: edit.id, p_name: edit.name }), '名前を変更しました。')) setEdit(null) }
+  const remove = async (f: { id: string; name: string }) => {
+    if (await confirm({ title: '担当分野を削除しますか？', body: `「${f.name}」を削除し、メンバーの担当分野からも外します。`, ok: '削除', danger: true })) await act(() => rpc('delete_field', { p_id: f.id }), '担当分野を削除しました。')
+  }
+  return (
+    <div className="max-w-2xl">
+      <Panel title="担当分野" flush>
+        <ul className="divide-y divide-line">{fields.map((f) => (
+          <li key={f.id} className="flex min-h-14 flex-wrap items-center gap-2 px-4 py-2">
+            {edit?.id === f.id ? (
+              <form className="flex flex-1 flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void rename() }}>
+                <input className="input w-auto! min-w-40 flex-1" aria-label={`${f.name}の新しい名前`} required maxLength={20} autoFocus value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+                <Button type="submit" variant="primary" busy={busy}>保存</Button><Button onClick={() => setEdit(null)}>キャンセル</Button>
+              </form>
+            ) : <>
+              <span className="min-w-0 flex-1"><span className="font-medium">{f.name}</span><span className="ml-3 text-xs text-sub tabular-nums">担当 {active.filter((p) => p.member_fields.some((m) => m.field_id === f.id)).length}人 / タスク {tasks.filter((t) => t.field_id === f.id).length}件</span></span>
+              <Button small icon={Pencil} aria-label={`${f.name}の名前を変更`} onClick={() => setEdit(f)}>名前を変更</Button>
+              <Button small variant="danger" icon={Trash2} aria-label={`${f.name}を削除`} busy={busy} onClick={() => void remove(f)}>削除</Button>
+            </>}
+          </li>
+        ))}</ul>
+        <form className="flex flex-wrap items-end gap-2 border-t border-line p-4" onSubmit={(e) => { e.preventDefault(); void add() }}>
+          <Field label="新しい担当分野" className="min-w-44 flex-1"><input className="input" required maxLength={20} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Button type="submit" variant="primary" icon={Plus} busy={busy}>追加</Button>
+        </form>
+      </Panel>
+      <p className="mt-3 text-xs text-sub">追加した分野は、全プロジェクトのToDo、タスク、カレンダー、メンバーの担当分野で選べます。タスクや予定で使っている分野は削除できません。</p>
+    </div>
+  )
+}
+
 function DataSection() {
-  const { me, person, projectName } = useDirectory()
+  const { me, person, projectName, fieldName } = useDirectory()
   const qc = useQueryClient()
   const { confirm } = useFeedback()
   const [run, busy] = useAction()
@@ -151,6 +268,14 @@ function DataSection() {
     }))
     save('proposals', type, plain, ['企画タイトル', '企画者', '対象プロジェクト', 'ステータス', '作成日', '最終更新日', ...PROPOSAL_SECTIONS.map((s) => s.label)])
   }, '企画書を出力しました。')
+  const specs = (type: 'csv' | 'json') => run(async () => {
+    const rows = await fetchAll<SpecDetail>('specs', '*')
+    const plain = rows.map((s) => ({
+      仕様書: s.title, プロジェクト: projectName(s.project_id), 本文: s.body, 添付ファイル: s.files.map((f) => f.name).join('、'),
+      作成者: person(s.created_by), 作成日時: fmtDateTime(s.created_at), 最終更新者: person(s.updated_by), 最終更新日時: fmtDateTime(s.updated_at),
+    }))
+    save('specs', type, plain, ['仕様書', 'プロジェクト', '本文', '添付ファイル', '作成者', '作成日時', '最終更新者', '最終更新日時'])
+  }, '仕様書を出力しました。')
   function save(name: string, type: 'csv' | 'json', rows: Record<string, string | null | undefined>[], head: string[]) {
     if (type === 'json') download(`${name}-${stamp()}.json`, JSON.stringify(rows, null, 2), 'application/json')
     else download(`${name}-${stamp()}.csv`, toCsv([head, ...rows.map((r) => head.map((h) => r[h] ?? ''))]), 'text/csv')
@@ -165,7 +290,7 @@ function DataSection() {
     if (data?.format !== 'studio-backup' || !data.exported_at) return void run(async () => { throw new AppError('このシステムのバックアップファイルではありません。') })
     if (!(await confirm({
       title: 'バックアップから復元しますか？', ok: '復元', danger: true,
-      body: <><p>{fmtDateTime(data.exported_at)} 時点のデータに戻します。</p><ul className="mt-2 list-disc space-y-1 pl-5"><li>いまあるタスク・企画書・予定・プロジェクトは、その時点の内容で上書きされます。</li><li>その後に作成したデータは残ります。</li><li>念のため、先にいまのバックアップを保存してください。</li></ul></>,
+      body: <><p>{fmtDateTime(data.exported_at)} 時点のデータに戻します。</p><ul className="mt-2 list-disc space-y-1 pl-5"><li>いまあるタスク・仕様書・企画書・予定・プロジェクトは、その時点の内容で上書きされます。</li><li>その後に作成したデータは残ります。</li><li>念のため、先にいまのバックアップを保存してください。</li></ul></>,
     }))) return
     await run(async () => { await rpc('import_backup', { p_backup: data }); await qc.invalidateQueries() }, '復元しました。')
   }
@@ -176,13 +301,13 @@ function DataSection() {
     <div className="grid max-w-5xl items-start gap-5 md:grid-cols-2">
       <Panel title="データ出力">
         <p className="text-sub">閲覧できるプロジェクトのデータを保存します。CSVはExcelで開けます。</p>
-        <div className="mt-2 divide-y divide-line">{pair('タスク', tasks)}{pair('企画書', proposals)}</div>
+        <div className="mt-2 divide-y divide-line">{pair('タスク', tasks)}{pair('仕様書', specs)}{pair('企画書', proposals)}</div>
       </Panel>
       {me.admin && <Panel title="全データのバックアップ">
         <div className="space-y-4">
-          <p>プロジェクト、タスク、予定、企画書、履歴、メンバー情報を1つのファイルに保存します。</p>
+          <p>プロジェクト、タスク、予定、仕様書、企画書、履歴、メンバー情報を1つのファイルに保存します。</p>
           <Button variant="primary" icon={Download} busy={busy} onClick={() => void backup()}>バックアップを保存</Button>
-          <Notice tone="info">無料プランのSupabaseには自動バックアップがありません。週1回を目安に保存し、ほかのサービスやUSBメモリにも控えを置いてください。パスワードとプロジェクト画像は含まれません。</Notice>
+          <Notice tone="info">無料プランのSupabaseには自動バックアップがありません。週1回を目安に保存し、ほかのサービスやUSBメモリにも控えを置いてください。パスワード、画像、仕様書の添付ファイルは含まれません。</Notice>
           <div className="border-t border-line pt-4">
             <h3 className="mb-2 font-bold">バックアップから復元</h3>
             <input ref={file} type="file" accept="application/json,.json" hidden aria-label="バックアップファイル" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void restore(f) }} />
@@ -194,7 +319,7 @@ function DataSection() {
   )
 }
 
-type Trashed = { type: 'project' | 'task' | 'proposal' | 'event'; id: string; name: string; deleted_at: string; project: string }
+type Trashed = { type: 'project' | 'task' | 'proposal' | 'event' | 'spec'; id: string; name: string; deleted_at: string; project: string; files?: string[] }
 function Trash() {
   const qc = useQueryClient()
   const { projectName } = useDirectory()
@@ -206,15 +331,27 @@ function Trash() {
       const get = async (type: Trashed['type'], table: string, name: string, extra: string) => {
         const { data, error } = await supabase.from(table).select(`id,${name},deleted_at${extra}`).not('deleted_at', 'is', null).order('deleted_at', { ascending: false }).limit(200)
         if (error) throw toAppError(error)
-        return (data as unknown as Record<string, string>[]).map((r) => ({ type, id: r.id, name: r[name], deleted_at: r.deleted_at, project: r.project_id }))
+        return (data as unknown as Record<string, string>[]).map((r) => ({ type, id: r.id, name: r[name], deleted_at: r.deleted_at, project: r.project_id, files: (r.files as unknown as SpecFile[] | undefined)?.map((f) => f.path) }))
       }
-      const all = await Promise.all([get('project', 'projects', 'name', ''), get('task', 'tasks', 'title', ',project_id'), get('proposal', 'proposals', 'title', ',project_id'), get('event', 'events', 'title', ',project_id')])
+      const all = await Promise.all([get('project', 'projects', 'name', ''), get('task', 'tasks', 'title', ',project_id'), get('proposal', 'proposals', 'title', ',project_id'), get('event', 'events', 'title', ',project_id'), get('spec', 'specs', 'title', ',project_id,files')])
       return all.flat().sort((a, b) => b.deleted_at.localeCompare(a.deleted_at)) as Trashed[]
     },
   })
   if (q.isPending) return <Loading />
   if (q.error) return <LoadError error={q.error} retry={() => void q.refetch()} />
-  const act = async (name: string, r: Trashed, done: string) => { await run(() => rpc(name, { p_type: r.type, p_id: r.id }), done); await qc.invalidateQueries() }
+  const act = async (name: string, r: Trashed, done: string) => {
+    await run(async () => {
+      await rpc(name, { p_type: r.type, p_id: r.id })
+      if (name === 'purge_item') await dropFiles(r)
+    }, done)
+    await qc.invalidateQueries()
+  }
+  // 完全に削除した仕様書の添付を、保存容量から取り除く。失敗しても削除そのものは済んでいる。
+  const dropFiles = async (r: Trashed) => {
+    const files = supabase.storage.from('spec-files')
+    const paths = r.type === 'spec' ? r.files : r.type === 'project' ? (await files.list(r.id, { limit: 1000 })).data?.map((f) => `${r.id}/${f.name}`) : []
+    if (paths?.length) await files.remove(paths)
+  }
   return (
     <>
       <p className="mb-3 text-sub">削除したデータは、完全に削除するまでここに残ります。削除したプロジェクトの中身は、プロジェクトを復元すると元に戻ります。</p>
@@ -223,7 +360,7 @@ function Trash() {
           <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
             <div className="min-w-0 flex-1 basis-52"><div className="font-medium break-words">{r.name}</div><div className="text-xs text-sub">{[ENTITY[r.type], projectName(r.project), `${fmtDateTime(r.deleted_at)} 削除`].filter(Boolean).join(' / ')}</div></div>
             <Button small icon={RotateCcw} busy={busy} onClick={() => void act('restore_item', r, '復元しました。')}>復元</Button>
-            <Button small variant="danger" icon={Trash2} busy={busy} onClick={() => void confirm({ title: '完全に削除しますか？', body: `「${r.name}」${r.type === 'project' ? 'と、中のタスク・企画書・予定' : ''}を完全に削除します。元に戻せません。`, ok: '完全に削除', danger: true }).then((ok) => { if (ok) void act('purge_item', r, '完全に削除しました。') })}>完全に削除</Button>
+            <Button small variant="danger" icon={Trash2} busy={busy} onClick={() => void confirm({ title: '完全に削除しますか？', body: `「${r.name}」${r.type === 'project' ? 'と、中のタスク・仕様書・企画書・予定' : ''}を完全に削除します。元に戻せません。`, ok: '完全に削除', danger: true }).then((ok) => { if (ok) void act('purge_item', r, '完全に削除しました。') })}>完全に削除</Button>
           </li>
         ))}</ul>}
       </div>
