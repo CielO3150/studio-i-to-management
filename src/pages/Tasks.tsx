@@ -6,10 +6,11 @@ import { ActivityList } from '../components/activity'
 import { blockersOf, DueDate, isOverdue, TaskBoard, TaskForm, useTaskActions } from '../components/tasks'
 import { LinkText } from '../components/text'
 import { Button, Empty, Field, LoadError, Loading, Notice, PageHeader, Panel, PriorityTag, Select, TaskStatusTag } from '../components/ui'
-import { useTaskDescription, useTasks } from '../lib/data'
+import { useSurveys, useTaskDescription, useTasks } from '../lib/data'
 import { fmtDateTime } from '../lib/date'
 import { PRIORITY, TASK_STATUS } from '../lib/labels'
 import type { Task } from '../lib/types'
+import { SurveyTable } from './Surveys'
 
 export const Tasks = () => <><PageHeader title="タスク" sub="閲覧できるすべてのプロジェクトのタスク" /><TaskBoard /></>
 
@@ -30,6 +31,7 @@ export function TaskPage() {
   const nav = useNavigate()
   const description = useTaskDescription(taskId!)
   const [editing, setEditing] = useState(false)
+  const surveys = useSurveys(q.data?.find((x) => x.id === taskId)?.project_id ?? '').data ?? []
   if (q.isPending) return <Loading />
   if (q.error) return <LoadError error={q.error} retry={() => void q.refetch()} />
   const t = q.data.find((x) => x.id === taskId)
@@ -38,10 +40,10 @@ export function TaskPage() {
   const after = q.data.filter((x) => x.deps.some((d) => d.depends_on_id === t.id))
   const waiting = blockersOf(t, q.data)
   const can = dir.canEditTask(t) && !act.busy
-  const back = `/projects/${t.project_id}/todo/${t.field_id}`
+  const back = `/projects/${t.project_id}/todo`
   return (
     <>
-      <PageHeader title={t.title} sub={<><Link className="link" to={`/projects/${t.project_id}`}>{dir.projectName(t.project_id)}</Link> / <Link className="link" to={back}>{dir.fieldName(t.field_id)}</Link></>}>
+      <PageHeader title={t.title} sub={<><Link className="link" to={`/projects/${t.project_id}`}>{dir.projectName(t.project_id)}</Link> / <Link className="link" to={`${back}?field=${t.field_id}`}>{dir.fieldName(t.field_id)}</Link></>}>
         {dir.canDeleteTask(t) && <Button variant="danger" icon={Trash2} onClick={() => void act.remove(t, () => void nav(back))}>削除</Button>}
         <Button icon={Copy} busy={act.busy} onClick={() => void act.duplicate(t)}>複製</Button>
         {dir.canEditTask(t) && <Button variant="primary" icon={Pencil} disabled={description.isPending} onClick={() => setEditing(true)}>編集</Button>}
@@ -57,6 +59,7 @@ export function TaskPage() {
             <h3 className="mb-1.5 text-xs font-medium text-sub">前提となるタスク</h3><Related list={before} empty="前提タスクはありません。" />
             <h3 className="mt-4 mb-1.5 text-xs font-medium text-sub">後続のタスク</h3><Related list={after} empty="後続のタスクはありません。" />
           </Panel>
+          <Panel title="アンケート" flush><SurveyTable rows={surveys.filter((s) => t.surveys.some((x) => x.survey_id === s.id))} empty="紐づけたアンケートはありません。編集画面で選べます。" /></Panel>
           <Panel title="変更履歴" flush><ActivityList filter={{ entity: t.id }} size={20} /></Panel>
         </div>
         <Panel>

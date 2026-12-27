@@ -12,7 +12,8 @@ permissions:
 concurrency:
   group: release
 env:
-  RELEASE_REPO: ${{ vars.CielO3150/studio-i-to-management }}
+  RELEASE_REPO: ${{ vars.RELEASE_REPO }}
+  GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
 jobs:
   check:
     runs-on: ubuntu-latest

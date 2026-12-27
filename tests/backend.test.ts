@@ -583,6 +583,34 @@ describe('1.2 で追加した機能の権限', () => {
     await denied(b.rpc('delete_survey', { p_id: s.id }), 'PT404')
   })
 
+  it('タスクに同じプロジェクトのアンケートを紐づけられ、複製とバックアップにも引き継ぐ', async () => {
+    const survey = async (c: SupabaseClient, project: string, title: string) => (await ok<any>(c.rpc('save_survey', { p_id: null, p_version: null, p_data: { project_id: project, title, questions: [{ id: 'q1', text: '？' }] } }))).id as string
+    const [s1, s2, other] = [await survey(a, P1, '紐1'), await survey(a, P1, '紐2'), await survey(b, P2, '別')]
+    const t = await newTask(a, P1, '紐づけ', { survey_ids: [s1, s2] })
+    const linked = async (c: SupabaseClient, i: string) => ((await c.from('task_surveys').select('survey_id').eq('task_id', i)).data ?? []).map((x) => x.survey_id).sort()
+    expect(await linked(lead, t)).toEqual([s1, s2].sort())
+    expect(await linked(b, t)).toEqual([])
+    await denied(a.rpc('save_task', { p_id: t, p_version: 1, p_data: { survey_ids: [other] } }), 'PT422')
+    await denied(a.from('task_surveys').insert({ task_id: t, survey_id: other, project_id: P1 }), '42501')
+    // 1.2.0 の画面からの保存では、紐づけは変わらない
+    await task(a, { title: '紐づけ2' }, t, 1)
+    expect(await linked(a, t)).toEqual([s1, s2].sort())
+    const copy = await ok<string>(a.rpc('duplicate_task', { p_id: t }))
+    expect(await linked(a, copy)).toEqual([s1, s2].sort())
+    // 削除したアンケートとの紐づけは、復元すると戻る
+    await a.rpc('delete_survey', { p_id: s2 })
+    await task(a, { survey_ids: [s1] }, t, 2)
+    expect(await linked(a, t)).toEqual([s1, s2].sort())
+    const backup = await ok<any>(admin.rpc('export_backup'))
+    await task(a, { survey_ids: [] }, t, 3)
+    expect(await linked(a, t)).toEqual([s2])
+    expect((await admin.rpc('import_backup', { p_backup: backup })).error).toBeNull()
+    expect(await linked(a, t)).toEqual([s1, s2].sort())
+    delete backup.tables.task_surveys
+    expect((await admin.rpc('import_backup', { p_backup: backup })).error).toBeNull()
+    expect(await linked(a, t)).toEqual([s1, s2].sort())
+  })
+
   it('企画書の添付は、企画書を見られる人だけが読め、他人の場所のファイルは付けられない', async () => {
     const path = `${id.a}/${uid()}.txt`
     expect((await a.storage.from('proposal-files').upload(path, new Blob(['秘密']))).error).toBeNull()

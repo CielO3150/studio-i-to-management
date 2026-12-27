@@ -5,6 +5,7 @@ import { isOverdue, TaskRows } from '../components/tasks'
 import { cx, Empty, LoadError, Loading, PageHeader, Panel, Progress, ProjectStatusTag, projectTone, ProposalStatusTag } from '../components/ui'
 import { useProjects, useProposals, useTasks } from '../lib/data'
 import { addDays, fmtAgo, fmtDate, today } from '../lib/date'
+import { fieldIcon } from '../lib/fieldIcons'
 import type { Task } from '../lib/types'
 
 export function FieldProgress({ tasks, to }: { tasks: Task[]; to?: (field: string) => string }) {
@@ -14,10 +15,12 @@ export function FieldProgress({ tasks, to }: { tasks: Task[]; to?: (field: strin
       {fields.map((f) => {
         const list = tasks.filter((t) => t.field_id === f.id)
         const done = list.filter((t) => t.status === 'done').length
+        const Icon = fieldIcon(f.icon)
+        const name = <>{Icon && <Icon size={15} className="mr-1.5 inline-block align-[-2px] text-sub" aria-hidden />}{f.name}</>
         return (
           <li key={f.id}>
             <div className="flex items-baseline justify-between gap-2 text-sm">
-              {to ? <Link to={to(f.id)} className="font-medium hover:underline">{f.name}</Link> : <span className="font-medium">{f.name}</span>}
+              {to ? <Link to={to(f.id)} className="font-medium hover:underline">{name}</Link> : <span className="font-medium">{name}</span>}
               <span className="text-xs text-sub tabular-nums">{list.length ? `${done} / ${list.length}件完了` : 'タスクなし'}</span>
             </div>
             <Progress done={done} total={list.length} label={`${f.name}の進捗`} />

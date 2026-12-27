@@ -47,7 +47,7 @@ const newTask = async (p: Page, title: string, more: { who?: string; start?: str
   if (more.start) await field(m, '開始日').fill(more.start)
   if (more.due) await field(m, '締め切り').fill(more.due)
   if (more.who) await m.locator('fieldset', { hasText: more.who }).first().getByText(more.who).click()
-  for (const a of more.after ?? []) await m.locator('fieldset').last().getByText(a, { exact: true }).click()
+  for (const a of more.after ?? []) await m.getByRole('group', { name: '前提タスク' }).getByText(a, { exact: true }).click()
   await button(m, '作成').click()
   await said(p, 'タスクを作成しました。')
   await p.getByText(title).first().waitFor()
@@ -166,7 +166,7 @@ describe('画面からの操作', { timeout: 60_000 }, () => {
   it('循環する依存関係は保存できない', async () => {
     await owner.getByRole('link', { name: `下絵${n}` }).click()
     await button(owner, '編集').click()
-    await modal(owner).locator('fieldset').last().getByText(`彩色${n}`).click()
+    await modal(owner).getByRole('group', { name: '前提タスク' }).getByText(`彩色${n}`).click()
     await button(modal(owner), '保存').click()
     await owner.locator('[popover] [role=alert]').first().waitFor()
     expect(await owner.locator('[popover] [role=alert]').first().textContent()).toContain('循環')
@@ -307,7 +307,8 @@ describe('画面からの操作', { timeout: 60_000 }, () => {
   it('追加した担当分野が、ToDoとタスクで使える', async () => {
     await go(mika, `/projects/${project}`)
     await mika.getByRole('link', { name: `実装${n}` }).first().click()
-    await mika.getByRole('heading', { name: `実装${n}のToDo` }).waitFor()
+    await mika.getByRole('heading', { name: 'ToDo' }).waitFor()
+    expect(await mika.getByLabel('分野').locator('option:checked').textContent()).toBe(`実装${n}`)
     await mika.mouse.move(700, 400)
     await newTask(mika, `移動処理${n}`)
     await mika.locator('main').getByText(`移動処理${n}`).first().waitFor()

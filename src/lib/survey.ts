@@ -3,34 +3,69 @@ import type { Answer, Question, Survey } from './types'
 const newId = () => crypto.randomUUID().slice(0, 8)
 export const question = (section = '', text = ''): Question => ({ id: newId(), section, text })
 
+const HEAD = [
+  /^(?:ステップ|STEP|Step)?\s*[【［[（(]?\s*([A-ZＡ-Ｚ])\s*[】］\]）).．、:：]\s*(.*)$/, // 「A. 見出し」「【A】見出し」「A）見出し」
+  /^(?:ステップ|STEP)\s*([A-Z0-9Ａ-Ｚ０-９]{1,2})(?:[.．、:：\s]\s*(.*))?$/i, // 「ステップA 見出し」「STEP 1」
+  /^([A-ZＡ-Ｚ])$/, // 「A」だけの行
+]
+const MARK = /^[■●◆#]+\s*(\S.*)$/
+const ITEM = [
+  /^[QＱ]\s*[.．:：]\s*(\S.*)$/, // 「Q. 質問」
+  /^(?:Q|Ｑ|問|質問)?\s*[0-9０-９]{1,3}\s*[.．、)）:：]\s*(\S.*)$/i, // 「8. 質問」「Q8. 質問」
+  /^(?:[（(【［[]\s*[0-9０-９]{1,3}\s*[）)】］\]]|[\u2460-\u2473]|(?:Q|Ｑ|問|質問)\s*[0-9０-９]{1,3}(?=\s))\s*(\S.*)$/i, // 「(8) 質問」「⑧質問」「問8 質問」
+]
+const match = (list: RegExp[], line: string) => { for (const r of list) { const m = r.exec(line); if (m) return m } return null }
+
 /**
- * 文章から質問を取り出す。「A. 見出し」で区分を分け、「8. 質問」か、番号のない区分では1行ずつを質問とする。
+ * 文章から質問を取り出す。「A. 見出し」から次の見出しまでを1つのステップとし、「8. 質問」か、番号のないステップでは1行ずつを質問とする。
  * 最初の見出しより前と、番号付きの質問が終わったあとの文章は、説明に入れる。
  */
 export function parseSurvey(text: string): { title: string; description: string; questions: Question[] } {
-  const questions: Question[] = []
+  const steps: { key: string; items: Question[] }[] = []
   const before: string[] = []
   const after: string[] = []
   let section: string | null = null
   let numbered = false
+  let open = false // 直前の行が、番号付きの質問か
+  const add = (q: Question) => { if (!steps.length) steps.push({ key: '', items: [] }); steps.at(-1)!.items.push(q) }
   for (const raw of text.replace(/^\ufeff/, '').split(/\r?\n/)) {
     const line = raw.trim()
-    if (!line) continue
-    const head = /^(?:[A-ZＡ-Ｚ][.．、)）]|[■●◆#]+)\s*(\S.*)$/.exec(line)
-    const item = /^(?:Q\s*)?[0-9０-９]{1,3}\s*[.．、)）:：]\s*(\S.*)$/i.exec(line)
-    if (head) { section = /^[A-ZＡ-Ｚ]/.test(line) ? line : head[1]; numbered = false }
-    else if (item) { questions.push(question(section ?? '', item[1])); numbered = true }
-    else if (/^[※＊*]/.test(line) && questions.length) questions.at(-1)!.text += `\n${line}`
+    if (!line) { open = false; continue }
+    const item = match(ITEM, line)
+    const head = item ? null : match(HEAD, line)
+    const mark = item || head ? null : MARK.exec(line)
+    const last = steps.at(-1)?.items.at(-1)
+    if (head || mark) {
+      section = mark ? mark[1] : line
+      steps.push({ key: head ? head[1].normalize('NFKC').toUpperCase().padStart(2) : '', items: [] })
+      numbered = false
+    } else if (item) { add(question(section ?? '', item[1])); numbered = true }
+    // 質問のすぐ下に続く行は、その質問の続き
+    else if (last && (/^[※＊*]/.test(line) || open)) last.text += `\n${line}`
     else if (section === null && !numbered) before.push(line)
-    else if (!numbered) questions.push(question(section ?? '', line))
+    else if (!numbered) add(question(section ?? '', line))
     else after.push(line)
+    open = Boolean(item) || (open && !head && !mark)
   }
+  const filled = steps.filter((s) => s.items.length)
+  // すべてのステップに A、B、C が付いていれば、書かれた順番によらず A から並べる
+  if (filled.every((s) => s.key)) filled.sort((a, b) => a.key.localeCompare(b.key))
+  const questions = filled.flatMap((s) => s.items)
   // 見出しも番号もない文章は、最初の行を名前、残りを質問とみなす
   if (!questions.length) return { title: before[0] ?? '', description: '', questions: before.slice(1).map((l) => question('', l)) }
   return { title: before[0] ?? '', description: [...before.slice(1), ...(after.length ? ['', ...after] : [])].join('\n').trim(), questions }
 }
 
-/** 区分が続いている質問をまとめる */
+/** テキストファイルを読む。Windows のメモ帳で使われる文字の形式にも対応する。 */
+export async function readText(file: File) {
+  const data = await file.arrayBuffer()
+  const head = new Uint8Array(data.slice(0, 2))
+  if (head[0] === 0xff && head[1] === 0xfe) return new TextDecoder('utf-16le').decode(data)
+  if (head[0] === 0xfe && head[1] === 0xff) return new TextDecoder('utf-16be').decode(data)
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(data) } catch { return new TextDecoder('shift_jis').decode(data) }
+}
+
+/** ステップが続いている質問をまとめる */
 export function sections(list: Question[]) {
   const out: { name: string; items: { q: Question; no: number }[] }[] = []
   list.forEach((q, i) => {

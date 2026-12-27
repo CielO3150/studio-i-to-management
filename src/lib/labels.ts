@@ -34,7 +34,7 @@ export const PROPOSAL_SECTIONS: { key: string; label: string; hint: string }[] =
 
 const DATA_LABEL: Record<string, string> = {
   title: '名称', description: '詳細説明', field: '担当分野', status: 'ステータス', priority: '優先度', start_date: '開始日',
-  due_date: '締め切り', assignees: '担当者', dependencies: '前提タスク', name: '名前', summary: '概要', genre: 'ジャンル',
+  due_date: '締め切り', assignees: '担当者', dependencies: '前提タスク', surveys: 'アンケート', name: '名前', summary: '概要', genre: 'ジャンル',
   platforms: '対応プラットフォーム', project_status: 'ステータス', release_date: 'リリース予定日', image: '画像', leads: '責任者',
   members: '参加メンバー', event_type: '種類', all_day: '終日', starts_at: '開始', ends_at: '終了', attendees: '参加者',
   proposal_status: 'ステータス', comment: 'コメント', project: 'プロジェクト', member_title: '役職・役割', role: '権限',

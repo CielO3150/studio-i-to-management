@@ -3,7 +3,7 @@ import { AlertTriangle, CalendarClock, GripVertical, Plus, X } from 'lucide-reac
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useDirectory } from '../auth'
-import { refreshTask, useTasks } from '../lib/data'
+import { refreshTask, useSurveys, useTasks } from '../lib/data'
 import { addDays, fmtShort, today } from '../lib/date'
 import { PRIORITY, PRIORITY_ORDER, TASK_STATUS } from '../lib/labels'
 import { useParamState } from '../lib/params'
@@ -107,15 +107,19 @@ export function TaskForm({ task, description = '', defaults, onClose, onSaved }:
     start_date: task?.start_date ?? '', due_date: task?.due_date ?? defaults?.due_date ?? '',
     assignee_ids: task?.assignees.map((a) => a.profile_id) ?? [],
     depends_on_ids: task?.deps.map((d) => d.depends_on_id).filter((id) => tasks.some((t) => t.id === id)) ?? [],
+    survey_ids: task?.surveys.map((s) => s.survey_id) ?? [],
   })
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }))
+  const surveys = useSurveys(f.project_id).data
   const others = tasks.filter((t) => t.project_id === f.project_id && t.id !== task?.id)
   const waiting = others.filter((t) => f.depends_on_ids.includes(t.id) && t.status !== 'done')
   const save = async () => {
     let id = task?.id ?? ''
     const ok = await run(async () => {
       if (!f.project_id) throw new AppError('プロジェクトを選択してください。')
-      const { project_id, ...rest } = f
+      // 削除されたアンケートは送らない。一覧をまだ読めていないときは、紐づけを変えない
+      const { project_id, survey_ids, ...values } = f
+      const rest = surveys ? { ...values, survey_ids: survey_ids.filter((id) => surveys.some((s) => s.id === id)) } : values
       const r = await rpc<{ id: string }>('save_task', { p_id: task?.id ?? null, p_version: task?.version ?? null, p_data: task ? rest : { ...rest, project_id } })
       id = r.id
       await refreshTask(qc, id)
@@ -129,7 +133,7 @@ export function TaskForm({ task, description = '', defaults, onClose, onSaved }:
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="タスク名" required className="md:col-span-2"><input className="input" required maxLength={200} autoFocus value={f.title} onChange={(e) => set({ title: e.target.value })} /></Field>
         <Field label="所属プロジェクト" required hint={task && '変更する場合は、別のプロジェクトで作り直してください。'}>
-          <Select value={f.project_id} disabled={Boolean(task)} empty="選択してください" options={projects} onChange={(v) => set({ project_id: v, assignee_ids: [], depends_on_ids: [] })} />
+          <Select value={f.project_id} disabled={Boolean(task)} empty="選択してください" options={projects} onChange={(v) => set({ project_id: v, assignee_ids: [], depends_on_ids: [], survey_ids: [] })} />
         </Field>
         <Field label="担当分野" required><Select value={f.field_id} empty="選択してください" options={fields} onChange={(v) => set({ field_id: v })} /></Field>
         <Field label="ステータス"><Select value={f.status} options={TASK_STATUS} onChange={(v) => set({ status: v })} /></Field>
@@ -147,6 +151,11 @@ export function TaskForm({ task, description = '', defaults, onClose, onSaved }:
           <CheckList label="前提タスク" options={others.map((t) => ({ id: t.id, name: t.title, note: TASK_STATUS[t.status] }))} value={f.depends_on_ids} onChange={(v) => set({ depends_on_ids: v })}
             empty={f.project_id ? 'ほかのタスクがありません' : '先にプロジェクトを選択してください'} />
         </div>
+        <div className="md:col-span-2">
+          <div className="mb-1 text-xs font-medium text-sub">アンケート（複数選択可）</div>
+          <CheckList label="アンケート" options={(surveys ?? []).map((s) => ({ id: s.id, name: s.title, note: `${s.questions.length}問` }))} value={f.survey_ids} onChange={(v) => set({ survey_ids: v })}
+            empty={f.project_id ? 'このプロジェクトのアンケートはまだありません' : '先にプロジェクトを選択してください'} />
+        </div>
         {waiting.length > 0 && f.status !== 'todo' && (
           <div className="md:col-span-2"><Notice>前提タスク（{waiting.map((w) => w.title).join('、')}）が完了していません。</Notice></div>
         )}
@@ -160,7 +169,7 @@ type View = 'list' | 'table' | 'kanban'
 const VIEW_KEY = 'studio-task-view'
 
 /** 検索・絞り込みと3つの表示形式。条件は URL に残るため、戻っても同じ表示になる。 */
-export function TaskBoard({ projectId, fieldId }: { projectId?: string; fieldId?: string }) {
+export function TaskBoard({ projectId }: { projectId?: string }) {
   const q = useTasks()
   const dir = useDirectory()
   const { params, get, set: setAll } = useParamState()
@@ -174,7 +183,7 @@ export function TaskBoard({ projectId, fieldId }: { projectId?: string; fieldId?
     const now = today()
     return (q.data ?? []).filter((t) => {
       if (t.project_id !== (projectId ?? (params.get('project') || t.project_id))) return false
-      if (t.field_id !== (fieldId ?? (params.get('field') || t.field_id))) return false
+      if (t.field_id !== (params.get('field') || t.field_id)) return false
       if (params.get('status') === 'open' ? t.status === 'done' : params.get('status') && t.status !== params.get('status')) return false
       if (params.get('priority') && t.priority !== params.get('priority')) return false
       const who = params.get('who')
@@ -189,13 +198,13 @@ export function TaskBoard({ projectId, fieldId }: { projectId?: string; fieldId?
       Number(a.status === 'done') - Number(b.status === 'done') || (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999')
       || PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority] || a.created_at.localeCompare(b.created_at))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q.data, params, projectId, fieldId, text, dir.profiles])
+  }, [q.data, params, projectId, text, dir.profiles])
 
   if (q.isPending) return <Loading />
   if (q.error) return <LoadError error={q.error} retry={() => void q.refetch()} />
   const people = projectId ? dir.membersOf(projectId) : dir.active
   const filtering = ['q', 'project', 'field', 'status', 'priority', 'who', 'due'].some(get)
-  const create = () => setCreating({ project_id: projectId ?? get('project'), field_id: fieldId ?? get('field') })
+  const create = () => setCreating({ project_id: projectId ?? get('project'), field_id: get('field') })
   const w = 'md:w-auto md:max-w-44'
   return (
     <>
@@ -203,7 +212,7 @@ export function TaskBoard({ projectId, fieldId }: { projectId?: string; fieldId?
         <SearchBox className="w-full md:w-60" label="タスク名・担当者で検索" value={get('q')} onChange={(v) => set('q', v)} />
         <div className="grid w-full grid-cols-2 gap-2 md:contents">
           {!projectId && <Select className={w} label="プロジェクト" empty="全プロジェクト" options={dir.projects} value={get('project')} onChange={(v) => set('project', v)} />}
-          {!fieldId && <Select className={w} label="分野" empty="全分野" options={dir.fields} value={get('field')} onChange={(v) => set('field', v)} />}
+          <Select className={w} label="分野" empty="全分野" options={dir.fields} value={get('field')} onChange={(v) => set('field', v)} />
           <Select className={w} label="ステータス" empty="全ステータス" options={{ open: '未完了すべて', ...TASK_STATUS }} value={get('status')} onChange={(v) => set('status', v)} />
           <Select className={w} label="優先度" empty="全優先度" options={PRIORITY} value={get('priority')} onChange={(v) => set('priority', v)} />
           <Select className={w} label="担当者" empty="全担当者" options={[...people, { id: 'none', name: '担当者なし' }]} value={get('who')} onChange={(v) => set('who', v)} />
@@ -216,7 +225,7 @@ export function TaskBoard({ projectId, fieldId }: { projectId?: string; fieldId?
         </div>
       </div>
       <p className="mb-2 text-xs text-sub" aria-live="polite">{tasks.length}件</p>
-      {view === 'kanban' ? <Kanban tasks={tasks} showProject={!projectId} onCreate={(status) => setCreating({ project_id: projectId ?? get('project'), field_id: fieldId ?? get('field'), status })} />
+      {view === 'kanban' ? <Kanban tasks={tasks} showProject={!projectId} onCreate={(status) => setCreating({ project_id: projectId ?? get('project'), field_id: get('field'), status })} />
         : !tasks.length ? <div className="panel"><Empty action={!filtering && <Button icon={Plus} onClick={create}>最初のタスクを作成</Button>}>{filtering ? '条件に合うタスクはありません。' : 'タスクはまだありません。'}</Empty></div>
           : view === 'table' ? <Table tasks={tasks} showProject={!projectId} />
             : <div className="panel overflow-hidden"><TaskRows tasks={tasks} showProject={!projectId} empty="" /></div>}

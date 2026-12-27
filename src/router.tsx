@@ -1,4 +1,4 @@
-import { createBrowserRouter, useRouteError } from 'react-router'
+import { createBrowserRouter, Navigate, useLocation, useParams, useRouteError } from 'react-router'
 import { Layout } from './components/Layout'
 import { Button } from './components/ui'
 import { Board } from './pages/Board'
@@ -18,6 +18,14 @@ function Crash() {
   return <main className="mx-auto max-w-md space-y-4 p-8"><h1 className="text-lg font-bold">画面を表示できませんでした</h1><p>読み込み直しても直らない場合は、代表者に知らせてください。</p><Button variant="primary" onClick={() => location.reload()}>読み込み直す</Button></main>
 }
 
+/** 分野ごとに分かれていた頃のURLを、絞り込んだToDoに読み替える */
+function OldTodo() {
+  const { projectId, fieldId } = useParams()
+  const params = new URLSearchParams(useLocation().search)
+  params.set('field', fieldId!)
+  return <Navigate replace to={`/projects/${projectId}/todo?${params}`} />
+}
+
 export const router = createBrowserRouter([
   {
     element: <Layout />, errorElement: <Crash />,
@@ -28,7 +36,8 @@ export const router = createBrowserRouter([
         path: '/projects/:projectId', element: <ProjectScope />,
         children: [
           { index: true, element: <ProjectHome /> },
-          { path: 'todo/:fieldId', element: <ProjectTodo /> },
+          { path: 'todo', element: <ProjectTodo /> },
+          { path: 'todo/:fieldId', element: <OldTodo /> },
           { path: 'dependencies', element: <ProjectDependencies /> },
           { path: 'calendar', element: <ProjectCalendar /> },
           { path: 'specs', element: <Specs /> },

@@ -1,12 +1,13 @@
 {
   "name": "studio-management",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "インディーゲーム開発スタジオ向け業務管理システム",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test:backend": "vitest run tests/backend.test.ts",
+    "test:survey": "vitest run tests/survey.test.ts",
     "test:e2e": "vitest run tests/e2e.test.ts tests/tools.test.ts",
     "desktop": "npm run build && electron .",
     "desktop:build": "npm run build && electron-builder --win --publish never"

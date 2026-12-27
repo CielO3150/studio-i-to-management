@@ -22,7 +22,7 @@ async function all<T>(page: (from: number, to: number) => PromiseLike<Res<unknow
 
 const TASK_COLUMNS =
   'id,project_id,field_id,title,status,priority,start_date,due_date,completed_at,version,created_by,created_at,updated_at,' +
-  'assignees:task_assignees(profile_id),deps:task_dependencies!task_dependencies_task_id_project_id_fkey(depends_on_id)'
+  'assignees:task_assignees(profile_id),deps:task_dependencies!task_dependencies_task_id_project_id_fkey(depends_on_id),surveys:task_surveys(survey_id)'
 const EVENT_COLUMNS =
   'id,project_id,field_id,type,title,description,all_day,starts_at,ends_at,version,created_by,event_attendees(profile_id)'
 const SPEC_COLUMNS = 'id,project_id,title,files,version,created_by,updated_by,created_at,updated_at'
@@ -103,7 +103,7 @@ export const useBoard = (project: string) =>
   })
 export const useSurveys = (project: string) =>
   useQuery({
-    queryKey: ['surveys', project],
+    queryKey: ['surveys', project], enabled: Boolean(project),
     queryFn: () => all<Survey>((a, b) => supabase.from('surveys').select('id,project_id,title,description,questions,closed,version,created_by,updated_by,created_at,updated_at')
       .eq('project_id', project).is('deleted_at', null).order('created_at', { ascending: false }).order('id').range(a, b)),
   })

@@ -5,8 +5,7 @@ import {
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router'
 import { useDirectory, useMe } from '../auth'
-import { useDueCheck, useFields, useNotifications, useProjects, useRealtime } from '../lib/data'
-import { fieldIcon } from '../lib/fieldIcons'
+import { useDueCheck, useNotifications, useProjects, useRealtime } from '../lib/data'
 import { supabase } from '../lib/supabase'
 import { PaneLayout } from './pane'
 import { UpdateBar } from './update'
@@ -18,13 +17,12 @@ const MAIN: [string, LucideIcon, string][] = [
   ['/activity', History, '活動履歴'], ['/notifications', Bell, '通知'], ['/settings', Settings, '設定'],
 ]
 
-// 絵柄を選んでいない担当分野は、名前の1文字目を表示する
-function Item({ to, icon: Icon, label, count, end }: { to: string; icon?: LucideIcon; label: string; count?: number; end?: boolean }) {
+function Item({ to, icon: Icon, label, count, end }: { to: string; icon: LucideIcon; label: string; count?: number; end?: boolean }) {
   return (
     <NavLink to={to} end={end}
       className={({ isActive }) => cx('relative flex h-9 shrink-0 items-center overflow-hidden rounded-md pl-[15px] text-sm whitespace-nowrap max-lg:h-11',
         isActive ? 'bg-on-accent/16 font-medium' : 'text-on-accent/75 hover:bg-on-accent/9 hover:text-on-accent')}>
-      {Icon ? <Icon size={18} className="shrink-0" /> : <span aria-hidden className="flex size-[18px] shrink-0 items-center justify-center rounded-sm border border-current text-[11px] leading-none">{[...label][0]}</span>}
+      <Icon size={18} className="shrink-0" />
       <span data-label className="min-w-0 flex-1 truncate pr-3 pl-3.5">{label}</span>
       {!!count && <span className="absolute top-0.5 left-[26px] min-w-4 rounded-sm bg-danger px-1 text-center text-[10px] leading-4 font-bold text-surface tabular-nums"><span className="sr-only">未読</span>{count > 99 ? '99+' : count}</span>}
     </NavLink>
@@ -34,7 +32,7 @@ function Item({ to, icon: Icon, label, count, end }: { to: string; icon?: Lucide
 /** 左のメニュー。閉じている間も同じ部品を幅だけ狭めて表示し、開いたときにアイコンの位置が動かないようにする。 */
 function SideNav({ unread, open }: { unread: number; open: boolean }) {
   const { projectId } = useParams()
-  const { me, projectById, fields } = useDirectory()
+  const { me, projectById } = useDirectory()
   const project = projectId ? projectById.get(projectId) : undefined
   const base = `/projects/${projectId}`
   const role = me.profile.title || (me.admin ? '代表者' : '')
@@ -51,9 +49,7 @@ function SideNav({ unread, open }: { unread: number; open: boolean }) {
             <div title={project.name} className="flex h-9 shrink-0 items-center overflow-hidden pl-[15px] text-sm font-bold whitespace-nowrap"><FolderKanban size={18} className="shrink-0" /><span data-label className="min-w-0 truncate pr-3 pl-3.5">{project.name}</span></div>
             <div className="mx-2 my-1 shrink-0 border-t border-on-accent/15" />
             <Item to={base} end icon={LayoutDashboard} label="概要" />
-            <div className={cx('shrink-0 pt-1 text-[11px] leading-5 text-on-accent/75', open ? 'pl-[15px]' : 'text-center')}>ToDo</div>
-            {fields.map((f) => <Item key={f.id} to={`${base}/todo/${f.id}`} icon={fieldIcon(f.icon)} label={f.name} />)}
-            <div className="mx-2 my-1 shrink-0 border-t border-on-accent/15" />
+            <Item to={`${base}/todo`} icon={ClipboardList} label="ToDo" />
             <Item to={`${base}/dependencies`} icon={GitBranch} label="依存関係" />
             <Item to={`${base}/calendar`} icon={Calendar} label="カレンダー" />
             <Item to={`${base}/specs`} icon={BookOpen} label="仕様書" />
@@ -110,7 +106,6 @@ export function Layout() {
   const [menu, setMenu] = useState(false)
   const { projectId } = useParams()
   const projects = useProjects().data
-  const { fields } = useFields()
   const project = projects?.find((p) => p.id === projectId)
   const online = useRealtime(me.id, me.profile.role, projects?.map((p) => p.id) ?? [])
   useDueCheck()
@@ -124,7 +119,7 @@ export function Layout() {
   }, [menu])
 
   const tabs: [string, LucideIcon, string][] = project
-    ? [[`/projects/${projectId}`, LayoutDashboard, '概要'], [`/projects/${projectId}/todo/${fields[0]?.id ?? 'planning'}`, ClipboardList, 'ToDo'],
+    ? [[`/projects/${projectId}`, LayoutDashboard, '概要'], [`/projects/${projectId}/todo`, ClipboardList, 'ToDo'],
       [`/projects/${projectId}/calendar`, Calendar, '予定'], [`/projects/${projectId}/proposals`, FileText, '企画書']]
     : [['/', Home, 'ホーム'], ['/projects', FolderKanban, 'プロジェクト'], ['/tasks', ClipboardList, 'タスク'], ['/calendar', Calendar, 'カレンダー']]
   const tab = 'flex min-w-0 flex-1 flex-col items-center gap-0.5 py-2 text-[11px]'
@@ -150,7 +145,7 @@ export function Layout() {
       <nav aria-label="下部メニュー" className="no-print fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
         {tabs.map(([to, Icon, label]) => (
           <NavLink key={to} to={to} end={to === '/' || label === '概要' || to === '/projects'}
-            className={({ isActive }) => cx(tab, (label === 'ToDo' ? loc.pathname.includes('/todo/') : isActive) ? 'font-bold text-accent-ink' : 'text-sub')}>
+            className={({ isActive }) => cx(tab, isActive ? 'font-bold text-accent-ink' : 'text-sub')}>
             <Icon size={20} />{label}
           </NavLink>
         ))}

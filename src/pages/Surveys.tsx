@@ -3,35 +3,80 @@ import { ArrowDown, ArrowUp, Check, ClipboardPaste, Copy, FileDown, FileUp, Lock
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useDirectory } from '../auth'
+import { TaskRows } from '../components/tasks'
 import { LinkText } from '../components/text'
 import { Button, cx, Empty, Field, IconButton, LoadError, Loading, Modal, Notice, PageHeader, Panel, Progress, Select, Tabs, Tag, useAction, useFeedback } from '../components/ui'
 import { useUnsaved } from '../components/unsaved'
-import { useAnswers, useSurveys } from '../lib/data'
+import { useAnswers, useSurveys, useTasks } from '../lib/data'
 import { fmtDateTime } from '../lib/date'
 import { copyText, download, toCsv } from '../lib/files'
 import { AppError, rpc } from '../lib/supabase'
-import { parseSurvey, people, question, results, resultText, sections } from '../lib/survey'
+import { parseSurvey, people, question, readText, results, resultText, sections } from '../lib/survey'
 import type { Answer, Question, Survey } from '../lib/types'
+
+export function SurveyTable({ rows, empty }: { rows: Survey[]; empty: string }) {
+  const { person } = useDirectory()
+  if (!rows.length) return <Empty>{empty}</Empty>
+  return (
+    <ul className="divide-y divide-line">{rows.map((s) => {
+      const steps = sections(s.questions).length
+      return (
+        <li key={s.id}><Link to={`/projects/${s.project_id}/surveys/${s.id}`} className="grid items-center gap-x-4 gap-y-0.5 px-4 py-2.5 hover:bg-muted md:grid-cols-[1fr_6rem_9rem]">
+          <span className="min-w-0"><span className="block truncate font-medium">{s.title}</span><span className="block truncate text-xs text-sub">{steps > 1 && `${steps}ステップ / `}{s.questions.length}問 / 作成 {person(s.created_by)}</span></span>
+          <span><Tag tone={s.closed ? 'gray' : 'green'}>{s.closed ? '締め切り' : '回答受付中'}</Tag></span>
+          <span className="text-xs text-sub tabular-nums md:text-right">{fmtDateTime(s.updated_at)}</span>
+        </Link></li>
+      )
+    })}</ul>
+  )
+}
+
+/** テキストファイルを選ぶか落とすと、そのままアンケートを作って開く */
+export function SurveyUpload({ projectId }: { projectId: string }) {
+  const qc = useQueryClient()
+  const nav = useNavigate()
+  const { toast: said } = useFeedback()
+  const [run, busy] = useAction()
+  const [over, setOver] = useState(false)
+  const file = useRef<HTMLInputElement>(null)
+  const upload = async (f: File) => {
+    let made = { id: '', steps: 0, count: 0 }
+    const ok = await run(async () => {
+      if (f.size > 2 * 1048576 || !/\.(txt|md|text)$/i.test(f.name) && !f.type.startsWith('text/')) throw new AppError('テキストファイル（.txt）を選んでください。', 422)
+      const r = parseSurvey(await readText(f))
+      if (!r.questions.length) throw new AppError('質問を読み取れませんでした。「A. 見出し」の下に「1. 質問」の形で書いてください。', 422)
+      if (r.questions.length > 300) throw new AppError('質問は300個までです。ファイルを分けてください。', 422)
+      const title = (r.title || f.name.replace(/\.[^.]+$/, '')).slice(0, 200)
+      const { id } = await rpc<{ id: string }>('save_survey', { p_id: null, p_version: null, p_data: { project_id: projectId, title, description: r.description, questions: r.questions } })
+      made = { id, steps: sections(r.questions).length, count: r.questions.length }
+      await qc.invalidateQueries({ queryKey: ['surveys', projectId] })
+    })
+    if (!ok) return
+    said(`${made.steps > 1 ? `${made.steps}ステップ・` : ''}${made.count}問のアンケートを作りました。`)
+    void nav(`/projects/${projectId}/surveys/${made.id}`)
+  }
+  return (
+    <div onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false) }}
+      onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f && !busy) void upload(f) }}
+      className={cx('flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-dashed p-3', over ? 'border-accent-ink bg-accent-soft' : 'border-line')}>
+      <input ref={file} type="file" hidden accept=".txt,.md,text/plain" aria-label="アンケートのテキストファイル" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f) }} />
+      <Button icon={FileUp} busy={busy} onClick={() => file.current?.click()}>テキストから作る</Button>
+      <p className="min-w-52 flex-1 text-xs text-sub">テキストファイル（.txt）を選ぶか、ここに落とすと、自動でアンケートになります。「A. 見出し」「B. 見出し」がステップに、「1. 質問」のような番号付きの行が質問になります。</p>
+    </div>
+  )
+}
 
 export function Surveys() {
   const projectId = useParams().projectId!
-  const { projectName, person } = useDirectory()
+  const { projectName } = useDirectory()
   const q = useSurveys(projectId)
   if (q.isPending) return <Loading />
   if (q.error) return <LoadError error={q.error} retry={() => void q.refetch()} />
-  const add = <Link to={`/projects/${projectId}/surveys/new`}><Button variant="primary" icon={Plus} tabIndex={-1}>アンケートを作成</Button></Link>
   return (
     <>
-      <PageHeader title="アンケート" sub={projectName(projectId)}>{add}</PageHeader>
-      <div className="panel overflow-hidden">
-        {!q.data.length ? <Empty>アンケートはまだありません。テストプレイの確認項目などを作り、参加メンバー全員で答えられます。</Empty> : <ul className="divide-y divide-line">{q.data.map((s) => (
-          <li key={s.id}><Link to={`/projects/${projectId}/surveys/${s.id}`} className="grid items-center gap-x-4 gap-y-0.5 px-4 py-2.5 hover:bg-muted md:grid-cols-[1fr_6rem_9rem]">
-            <span className="min-w-0"><span className="block truncate font-medium">{s.title}</span><span className="block truncate text-xs text-sub">{s.questions.length}問 / 作成 {person(s.created_by)}</span></span>
-            <span><Tag tone={s.closed ? 'gray' : 'green'}>{s.closed ? '締め切り' : '回答受付中'}</Tag></span>
-            <span className="text-xs text-sub tabular-nums md:text-right">{fmtDateTime(s.updated_at)}</span>
-          </Link></li>
-        ))}</ul>}
-      </div>
+      <PageHeader title="アンケート" sub={projectName(projectId)}><Link to={`/projects/${projectId}/surveys/new`}><Button variant="primary" icon={Plus} tabIndex={-1}>アンケートを作成</Button></Link></PageHeader>
+      <div className="mb-4"><SurveyUpload projectId={projectId} /></div>
+      <div className="panel overflow-hidden"><SurveyTable rows={q.data} empty="アンケートはまだありません。テストプレイの確認項目などを作り、参加メンバー全員で答えられます。" /></div>
     </>
   )
 }
@@ -103,19 +148,19 @@ function Editor({ projectId, doc }: { projectId: string; doc?: Survey }) {
             <Field label="アンケートの名前" required><input className="input" required maxLength={200} value={title} onChange={(e) => { setTitle(e.target.value); setDirty(true) }} /></Field>
             <Field label="説明"><textarea className="input field-sizing-content min-h-20" maxLength={10000} value={description} onChange={(e) => { setDescription(e.target.value); setDirty(true) }} /></Field>
             <div className="flex flex-wrap items-center gap-2">
-              <input ref={file} type="file" hidden accept=".txt,.md,.csv,text/plain" aria-label="質問のファイル" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void f.arrayBuffer().then((b) => { let t: string; try { t = new TextDecoder('utf-8', { fatal: true }).decode(b) } catch { t = new TextDecoder('shift_jis').decode(b) } return load(t) }) }} />
+              <input ref={file} type="file" hidden accept=".txt,.md,.csv,text/plain" aria-label="質問のファイル" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void readText(f).then(load) }} />
               <Button icon={FileUp} onClick={() => file.current?.click()}>テキストファイルから取り込む</Button>
               <Button icon={ClipboardPaste} onClick={() => setPaste('')}>文章を貼り付ける</Button>
             </div>
           </div>
         </Panel>
         {groups.map((g, gi) => (
-          <section key={g.key} className="panel" aria-label={g.name || `区分${gi + 1}`}>
+          <section key={g.key} className="panel" aria-label={g.name || `ステップ${gi + 1}`}>
             <div className="flex items-center gap-1 border-b border-line p-3">
-              <input className="input font-medium" aria-label={`区分${gi + 1}の見出し`} placeholder="見出し（なくても可）" maxLength={200} value={g.name} onChange={(e) => patch(g, { name: e.target.value })} />
-              <IconButton icon={ArrowUp} label="区分を上へ" disabled={!gi} onClick={() => change(swap(groups, gi, gi - 1))} />
-              <IconButton icon={ArrowDown} label="区分を下へ" disabled={gi === groups.length - 1} onClick={() => change(swap(groups, gi, gi + 1))} />
-              <IconButton icon={Trash2} label="区分を削除" disabled={groups.length === 1} onClick={() => void (async () => { if (!g.items.some((q) => q.text.trim()) || await confirm({ title: '区分を削除しますか？', body: `中の質問${g.items.length}問も削除します。`, ok: '削除', danger: true })) change(groups.filter((x) => x !== g)) })()} />
+              <input className="input font-medium" aria-label={`ステップ${gi + 1}の見出し`} placeholder="見出し（なくても可）" maxLength={200} value={g.name} onChange={(e) => patch(g, { name: e.target.value })} />
+              <IconButton icon={ArrowUp} label="ステップを上へ" disabled={!gi} onClick={() => change(swap(groups, gi, gi - 1))} />
+              <IconButton icon={ArrowDown} label="ステップを下へ" disabled={gi === groups.length - 1} onClick={() => change(swap(groups, gi, gi + 1))} />
+              <IconButton icon={Trash2} label="ステップを削除" disabled={groups.length === 1} onClick={() => void (async () => { if (!g.items.some((q) => q.text.trim()) || await confirm({ title: 'ステップを削除しますか？', body: `中の質問${g.items.length}問も削除します。`, ok: '削除', danger: true })) change(groups.filter((x) => x !== g)) })()} />
             </div>
             <ol className="space-y-2 p-3">{g.items.map((q, i) => (
               <li key={q.id} className="flex items-start gap-1">
@@ -129,11 +174,11 @@ function Editor({ projectId, doc }: { projectId: string; doc?: Survey }) {
             <div className="px-3 pb-3 pl-11"><Button small icon={Plus} onClick={() => patch(g, { items: [...g.items, question()] })}>質問を追加</Button></div>
           </section>
         ))}
-        <Button icon={Plus} onClick={() => { const q = question(); change([...groups, { key: q.id, name: '', items: [q] }]) }}>区分を追加</Button>
+        <Button icon={Plus} onClick={() => { const q = question(); change([...groups, { key: q.id, name: '', items: [q] }]) }}>ステップを追加</Button>
       </div>
     </form>
     {paste !== null && <Modal wide title="文章から質問を作る" onClose={() => setPaste(null)} onSubmit={() => void load(paste)} footer={<><Button onClick={() => setPaste(null)}>キャンセル</Button><Button type="submit" variant="primary" disabled={!paste.trim()}>質問にする</Button></>}>
-      <Field label="文章" hint="「A. 見出し」で区分に分かれ、「8. 質問」のような番号付きの行、または1行ずつが質問になります。"><textarea className="input min-h-72" autoFocus value={paste} onChange={(e) => setPaste(e.target.value)} /></Field>
+      <Field label="文章" hint="「A. 見出し」でステップに分かれ、「8. 質問」のような番号付きの行、または1行ずつが質問になります。"><textarea className="input min-h-72" autoFocus value={paste} onChange={(e) => setPaste(e.target.value)} /></Field>
     </Modal>}
     </>
   )
@@ -157,6 +202,7 @@ function Detail({ s, answers }: { s: Survey; answers: Answer[] }) {
   const [run, busy] = useAction()
   const [tab, setTab] = useState<'answer' | 'result'>(s.closed ? 'result' : 'answer')
   const who = people(answers)
+  const linked = (useTasks().data ?? []).filter((t) => t.surveys.some((x) => x.survey_id === s.id))
   const mine = answers.filter((x) => x.profile_id === dir.me.id)
   const checked = s.questions.filter((q) => mine.some((x) => x.question_id === q.id && x.checked)).length
   const base = `/projects/${s.project_id}/surveys`
@@ -175,6 +221,7 @@ function Detail({ s, answers }: { s: Survey; answers: Answer[] }) {
       </PageHeader>
       <div className="max-w-5xl">
         {s.description && <div className="panel mb-4 p-4 break-words whitespace-pre-wrap"><LinkText>{s.description}</LinkText></div>}
+        {linked.length > 0 && <div className="mb-4"><Panel title="紐づいているタスク" flush><TaskRows tasks={linked} empty="" /></Panel></div>}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <Tabs label="表示の切り替え" value={tab} items={{ answer: '自分の回答', result: '結果' }} onChange={setTab} />
           {tab === 'answer' && <div className="w-64"><Progress done={checked} total={s.questions.length} label="チェックした質問" /></div>}
@@ -186,15 +233,41 @@ function Detail({ s, answers }: { s: Survey; answers: Answer[] }) {
 }
 
 function Answers({ s, mine }: { s: Survey; mine: Answer[] }) {
+  const steps = sections(s.questions)
+  const [at, setAt] = useState(0)
+  const now = Math.min(at, steps.length - 1)
+  const top = useRef<HTMLDivElement>(null)
+  const go = (i: number) => { setAt(i); requestAnimationFrame(() => top.current?.scrollIntoView({ block: 'start' })) }
+  const answered = (q: Question) => mine.some((x) => x.question_id === q.id && (x.checked || x.note.trim()))
   return (
-    <>
+    <div ref={top} className="scroll-mt-4">
       {s.closed ? <div className="mb-4"><Notice>回答を締め切っています。</Notice></div> : <p className="mb-3 text-xs text-sub">チェックと回答は、入力するたびに自動で保存します。</p>}
-      <div className="space-y-5">{sections(s.questions).map((g) => (
-        <Panel key={g.items[0].q.id} title={g.name || undefined} flush>
+      {steps.length > 1 && (
+        <ol aria-label="ステップ" className="mb-4 grid gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">{steps.map((g, i) => {
+          const done = g.items.filter(({ q }) => answered(q)).length
+          return (
+            <li key={g.items[0].q.id}><button type="button" aria-current={i === now ? 'step' : undefined} onClick={() => setAt(i)}
+              className={cx('h-full w-full rounded-md border px-3 py-2 text-left', i === now ? 'border-accent-ink bg-accent-soft' : 'border-line bg-surface hover:bg-muted')}>
+              <span className="flex items-center justify-between gap-2 text-xs text-sub tabular-nums">ステップ{i + 1}<span className="flex items-center gap-1">{done === g.items.length && <Check size={13} className="text-ok" />}{done} / {g.items.length}</span></span>
+              <span className={cx('line-clamp-2 text-sm', i === now && 'font-bold')}>{g.name || '見出しなし'}</span>
+            </button></li>
+          )
+        })}</ol>
+      )}
+      {/* 入力中の回答が消えないように、ほかのステップも隠したまま残す */}
+      {steps.map((g, i) => (
+        <div key={g.items[0].q.id} hidden={i !== now}><Panel title={g.name || undefined} flush>
           <ul className="divide-y divide-line">{g.items.map(({ q, no }) => <AnswerRow key={q.id} survey={s} q={q} no={no} saved={mine.find((x) => x.question_id === q.id)} />)}</ul>
-        </Panel>
-      ))}</div>
-    </>
+        </Panel></div>
+      ))}
+      {steps.length > 1 && (
+        <div className="mt-4 flex items-center justify-between gap-3">
+          <Button disabled={!now} onClick={() => go(now - 1)}>前のステップ</Button>
+          <span className="text-sm text-sub tabular-nums">{now + 1} / {steps.length}</span>
+          <Button variant="primary" disabled={now === steps.length - 1} onClick={() => go(now + 1)}>次のステップ</Button>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -269,7 +342,7 @@ function Results({ s, answers, who }: { s: Survey; answers: Answer[]; who: strin
   const csv = () => {
     const ids = only ? [only] : who
     const get = (q: string, p: string) => answers.find((a) => a.question_id === q && a.profile_id === p)
-    return toCsv([['番号', '区分', '質問', 'チェックした人数', ...ids.flatMap((p) => [`${person(p)} チェック`, `${person(p)} 回答`])],
+    return toCsv([['番号', 'ステップ', '質問', 'チェックした人数', ...ids.flatMap((p) => [`${person(p)} チェック`, `${person(p)} 回答`])],
       ...list.map((r) => [r.no, r.q.section, r.q.text, r.checked.length, ...ids.flatMap((p) => [get(r.q.id, p)?.checked ? '○' : '', get(r.q.id, p)?.note ?? ''])])])
   }
   return (

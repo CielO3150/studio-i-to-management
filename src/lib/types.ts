@@ -51,6 +51,7 @@ export interface Task {
   updated_at: string
   assignees: { profile_id: string }[]
   deps: { depends_on_id: string }[]
+  surveys: { survey_id: string }[]
 }
 export interface CalendarEvent {
   id: string

@@ -1,10 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { BookOpen, FilePlus2, FileText, Hand, Maximize, Minus, MousePointer2, Plus, Redo2, Spline, SquareArrowOutUpRight, SquareDashed, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react'
+import { BookOpen, FilePlus2, FileText, Hand, Maximize, Minus, MousePointer2, Pencil, Plus, Redo2, Spline, SquareArrowOutUpRight, SquareDashed, Trash2, Type, Undo2, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useDirectory } from '../auth'
 import { LinkText } from '../components/text'
-import { Button, cx, Empty, IconButton, LoadError, Loading, Modal, PageHeader, ProposalStatusTag, SearchBox, useFeedback } from '../components/ui'
+import { Button, cx, Empty, IconButton, LoadError, Loading, Modal, PageHeader, Panel, ProposalStatusTag, SearchBox, useFeedback } from '../components/ui'
 import { useBoard, useProposals, useSpecs } from '../lib/data'
 import { rpc } from '../lib/supabase'
 import type { BoardColor, BoardItem, BoardKind } from '../lib/types'
@@ -121,7 +121,28 @@ export function Board() {
   )
 }
 
-function Canvas({ projectId, remote }: { projectId: string; remote: BoardItem[] }) {
+/** プロジェクトの画面に置くホワイトボード。ページのスクロールを妨げないように、押してから操作を始める。 */
+export function BoardPanel({ projectId }: { projectId: string }) {
+  const q = useBoard(projectId)
+  const [active, setActive] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!active) return
+    const leave = (e: Event) => { const t = e.target as Element; if (!root.current?.contains(t) && !t.closest?.('dialog, [popover]')) setActive(false) }
+    addEventListener('pointerdown', leave)
+    addEventListener('focusin', leave)
+    return () => { removeEventListener('pointerdown', leave); removeEventListener('focusin', leave) }
+  }, [active])
+  return (
+    <Panel title="ホワイトボード" action={<Link className="link text-xs" to={`/projects/${projectId}/board`}>大きく開く</Link>} flush>
+      <div ref={root}>{q.isPending ? <Loading /> : q.error ? <div className="p-4"><LoadError error={q.error} retry={() => void q.refetch()} /></div>
+        : <Canvas projectId={projectId} remote={q.data} active={active} onActivate={() => setActive(true)} />}</div>
+    </Panel>
+  )
+}
+
+/** onActivate を渡すと、ほかの画面に埋め込む大きさになり、active になるまで操作を受け付けない */
+function Canvas({ projectId, remote, active = true, onActivate }: { projectId: string; remote: BoardItem[]; active?: boolean; onActivate?: () => void }) {
   const { items, now, put, mark, state, save, hold } = useBoardState(projectId, remote)
   const proposals = useProposals().data ?? []
   const specs = useSpecs().data ?? []
@@ -140,6 +161,8 @@ function Canvas({ projectId, remote }: { projectId: string; remote: BoardItem[] 
   const past = useRef<Change[]>([])
   const future = useRef<Change[]>([])
   const [, redraw] = useState(0)
+
+  useEffect(() => { if (!active) { setSelected([]); setEditing(null); setFrom(null); setTool('select') } }, [active])
 
   const list = [...items.values()]
   const lines = list.filter((i) => i.kind === 'line')
@@ -403,7 +426,8 @@ function Canvas({ projectId, remote }: { projectId: string; remote: BoardItem[] 
     )
   }
   return (
-    <div className="panel relative h-[calc(100dvh-11rem)] min-h-96 overflow-hidden max-lg:h-[calc(100dvh-15rem)]">
+    <div className={cx('relative overflow-hidden', onActivate ? 'h-[26rem]' : 'panel h-[calc(100dvh-11rem)] min-h-96 max-lg:h-[calc(100dvh-15rem)]')}>
+      <div inert={!active} className={cx('contents', !active && '[&>[data-ui]]:hidden')}>
       <div ref={box} data-board tabIndex={-1} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onKeyDown={keys}
         onDoubleClick={twice}
         style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${24 * view.k}px ${24 * view.k}px`, backgroundImage: 'radial-gradient(var(--line) 1.2px, transparent 1.2px)' }}
@@ -464,6 +488,8 @@ function Canvas({ projectId, remote }: { projectId: string; remote: BoardItem[] 
         <IconButton icon={Maximize} label="全体を表示" onClick={fitAll} />
       </div>
       {picking && <Picker projectId={projectId} used={new Set(list.flatMap((i) => i.ref_id ?? []))} onClose={() => setPicking(false)} onPick={(kind, id) => { setPicking(false); add(kind, id) }} />}
+      </div>
+      {!active && <button type="button" onClick={onActivate} className="group absolute inset-0 flex cursor-pointer items-end justify-end p-3 focus-visible:-outline-offset-2"><span className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-sm shadow-sm group-hover:bg-hover"><Pencil size={15} />ここで編集する</span></button>}
     </div>
   )
 }

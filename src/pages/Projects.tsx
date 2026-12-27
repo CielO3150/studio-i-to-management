@@ -8,15 +8,17 @@ import { CalendarView } from '../components/calendar'
 import { LinkText } from '../components/text'
 import { Gantt, isOverdue, TaskBoard, TaskForm, TaskRows } from '../components/tasks'
 import { Avatar, Button, CheckList, cx, Empty, Field, LoadError, Loading, Modal, PageHeader, Panel, Progress, ProjectStatusTag, projectTone, Select, useAction, useFeedback } from '../components/ui'
-import { useEvents, useFields, useImageUrl, useProfiles, useProjects, useProposals, useSpecs, useTasks } from '../lib/data'
+import { useEvents, useFields, useImageUrl, useProfiles, useProjects, useProposals, useSpecs, useSurveys, useTasks } from '../lib/data'
 import { addDays, dateOf, fmtDate, fmtDateTime, fmtShort, timeOf, today } from '../lib/date'
 import { PROJECT_STATUS } from '../lib/labels'
 import { shrinkImage } from '../lib/files'
 import { AppError, rpc, supabase } from '../lib/supabase'
 import type { Project, ProjectRole, ProjectStatus } from '../lib/types'
+import { BoardPanel } from './Board'
 import { FieldProgress } from './Home'
 import { ProposalTable } from './Proposals'
 import { SpecTable } from './Specs'
+import { SurveyTable, SurveyUpload } from './Surveys'
 
 function Cover({ project, className }: { project: Project; className?: string }) {
   const url = useImageUrl(project.image_path)
@@ -170,6 +172,7 @@ export function ProjectHome() {
   const events = (useEvents().data ?? []).filter((e) => e.project_id === p.id && dateOf(e.ends_at) >= today()).slice(0, 5)
   const proposals = (useProposals().data ?? []).filter((x) => x.project_id === p.id)
   const specs = (useSpecs().data ?? []).filter((x) => x.project_id === p.id).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+  const surveys = useSurveys(p.id)
   const byDue = [...tasks].filter((t) => t.status !== 'done').sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'))
   const soon = byDue.filter((t) => t.due_date && t.due_date <= addDays(today(), 7))
   const done = tasks.length - byDue.length
@@ -199,6 +202,11 @@ export function ProjectHome() {
               </dl>
             </div>
           </section>
+          <BoardPanel projectId={p.id} />
+          <Panel title="アンケート" action={<Link className="link text-xs" to={`${base}/surveys`}>すべて見る</Link>} flush>
+            {surveys.isPending ? <Loading /> : surveys.error ? <div className="p-4"><LoadError error={surveys.error} retry={() => void surveys.refetch()} /></div> : <SurveyTable rows={surveys.data.slice(0, 5)} empty="アンケートはまだありません。質問を書いたテキストファイルから作れます。" />}
+            <div className="border-t border-line p-3"><SurveyUpload projectId={p.id} /></div>
+          </Panel>
           <Panel title="期限が近いタスク" flush><TaskRows tasks={soon.slice(0, 6)} empty="7日以内に締め切りを迎えるタスクはありません。" /></Panel>
           <Panel title={`未完了のタスク（${byDue.length}件）`} action={<Link className="link text-xs" to={`${base}/dependencies`}>工程表を見る</Link>} flush><TaskRows tasks={byDue.slice(0, 10)} empty="未完了のタスクはありません。" /></Panel>
           <Panel title="仕様書" action={<Link className="link text-xs" to={`${base}/specs`}>すべて見る</Link>} flush><SpecTable rows={specs.slice(0, 5)} empty="仕様書はまだありません。" /></Panel>
@@ -209,7 +217,7 @@ export function ProjectHome() {
             <Progress done={done} total={tasks.length} />
             <p className="mt-1 text-xs text-sub tabular-nums">{tasks.length}件中{done}件完了{tasks.some(isOverdue) && <span className="ml-2 font-bold text-danger">期限超過 {tasks.filter(isOverdue).length}件</span>}</p>
           </Panel>
-          <Panel title="分野別の進捗"><FieldProgress tasks={tasks} to={(f) => `${base}/todo/${f}`} /></Panel>
+          <Panel title="分野別の進捗"><FieldProgress tasks={tasks} to={(f) => `${base}/todo?field=${f}`} /></Panel>
           <Panel title="今後の予定" action={<Link className="link text-xs" to={`${base}/calendar`}>カレンダー</Link>} flush>
             {!events.length ? <Empty>今後の予定はありません。</Empty> : <ul className="divide-y divide-line">{events.map((e) => <li key={e.id} className="flex gap-3 px-4 py-2"><span className="w-28 shrink-0 text-xs leading-6 text-sub tabular-nums">{fmtShort(dateOf(e.starts_at))} {!e.all_day && timeOf(e.starts_at)}</span><span className="min-w-0 break-words">{e.title}</span></li>)}</ul>}
           </Panel>
@@ -227,18 +235,11 @@ export function ProjectHome() {
 
 export function ProjectTodo() {
   const p = useProject()
-  const { fieldId } = useParams()
-  const tasks = (useTasks().data ?? []).filter((t) => t.project_id === p.id && t.field_id === fieldId)
-  const { fields, fieldName, loaded } = useFields()
-  if (!loaded) return <Loading />
-  if (!fields.some((f) => f.id === fieldId)) return <div className="panel"><Empty>この分野はありません。</Empty></div>
+  const tasks = (useTasks().data ?? []).filter((t) => t.project_id === p.id)
   return (
     <>
-      <PageHeader title={`${fieldName(fieldId!)}のToDo`} sub={p.name}><div className="w-56"><Progress done={tasks.filter((t) => t.status === 'done').length} total={tasks.length} /></div></PageHeader>
-      <nav aria-label="分野の切り替え" className="mb-4 flex gap-1 overflow-x-auto border-b border-line lg:hidden">
-        {fields.map((f) => <Link key={f.id} to={`/projects/${p.id}/todo/${f.id}`} aria-current={f.id === fieldId ? 'page' : undefined} className={cx('px-3 py-2 text-sm whitespace-nowrap', f.id === fieldId ? 'border-b-2 border-accent-ink font-bold' : 'text-sub')}>{f.name}</Link>)}
-      </nav>
-      <TaskBoard key={fieldId} projectId={p.id} fieldId={fieldId} />
+      <PageHeader title="ToDo" sub={p.name}><div className="w-56"><Progress done={tasks.filter((t) => t.status === 'done').length} total={tasks.length} /></div></PageHeader>
+      <TaskBoard projectId={p.id} />
     </>
   )
 }
