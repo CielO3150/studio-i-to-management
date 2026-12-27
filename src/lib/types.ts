@@ -1,0 +1,107 @@
+export type Role = 'admin' | 'member'
+export type AccountStatus = 'active' | 'suspended' | 'deleted'
+export type ProjectRole = 'lead' | 'member'
+export type ProjectStatus =
+  | 'planning' | 'preparing' | 'developing' | 'testing' | 'release_prep' | 'released' | 'paused' | 'cancelled'
+export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'fixing' | 'done'
+export type Priority = 'low' | 'normal' | 'high' | 'urgent'
+export type EventType = 'production' | 'meeting' | 'other'
+export type ProposalStatus = 'draft' | 'submitted' | 'reviewing' | 'revision_requested' | 'approved' | 'rejected'
+
+export interface Profile {
+  id: string
+  name: string
+  title: string
+  role: Role
+  status: AccountStatus
+  version: number
+  created_at: string
+  member_fields: { field_id: string }[]
+}
+export interface Project {
+  id: string
+  name: string
+  summary: string
+  genre: string
+  platforms: string[]
+  image_path: string | null
+  status: ProjectStatus
+  start_date: string | null
+  release_date: string | null
+  version: number
+  created_at: string
+  updated_at: string
+  project_members: { profile_id: string; role: ProjectRole }[]
+}
+export interface Task {
+  id: string
+  project_id: string
+  field_id: string
+  title: string
+  status: TaskStatus
+  priority: Priority
+  start_date: string | null
+  due_date: string | null
+  completed_at: string | null
+  version: number
+  created_by: string | null
+  created_at: string
+  updated_at: string
+  assignees: { profile_id: string }[]
+  deps: { depends_on_id: string }[]
+}
+export interface CalendarEvent {
+  id: string
+  project_id: string | null
+  field_id: string | null
+  type: EventType
+  title: string
+  description: string
+  all_day: boolean
+  starts_at: string
+  ends_at: string
+  version: number
+  created_by: string | null
+  event_attendees: { profile_id: string }[]
+}
+export interface Proposal {
+  id: string
+  project_id: string | null
+  title: string
+  status: ProposalStatus
+  version: number
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+export type ProposalContent = Record<string, string>
+export interface ProposalDetail extends Proposal {
+  content: ProposalContent
+  proposal_versions: { id: string; version_no: number; title: string; content: ProposalContent; edited_by: string | null; created_at: string }[]
+  proposal_reviews: { id: string; reviewer_id: string | null; action: ProposalStatus; comment: string; created_at: string }[]
+}
+export interface Notification {
+  id: string
+  type: string
+  title: string
+  body: string
+  task_id: string | null
+  proposal_id: string | null
+  project_id: string | null
+  read_at: string | null
+  created_at: string
+}
+export interface Activity {
+  id: number
+  created_at: string
+  actor_id: string | null
+  actor_name: string
+  project_id: string | null
+  project_name: string | null
+  entity_type: 'task' | 'proposal' | 'project' | 'member' | 'event' | 'system'
+  entity_id: string | null
+  entity_label: string
+  action: string
+  before_data: Record<string, unknown> | null
+  after_data: Record<string, unknown> | null
+}

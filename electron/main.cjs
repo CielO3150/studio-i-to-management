@@ -1,0 +1,144 @@
+// Windows版の本体。画面は Web 版と同じ dist を読み込み、オンラインの Supabase に接続する。
+const { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session, shell } = require('electron')
+const { autoUpdater } = require('electron-updater')
+const fs = require('node:fs')
+const path = require('node:path')
+const { pathToFileURL } = require('node:url')
+
+const ORIGIN = 'app://studio'
+const DIST = path.join(__dirname, '..', 'dist')
+const CHECK_EVERY = 4 * 60 * 60 * 1000
+const local = app.isPackaged ? '' : ' http://127.0.0.1:* ws://127.0.0.1:*'
+const CSP = [
+  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'",
+  `img-src 'self' data: blob: https://*.supabase.co${local}`,
+  `connect-src 'self' https://*.supabase.co wss://*.supabase.co${local}`,
+  "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+].join('; ')
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
+if (!app.requestSingleInstanceLock()) app.quit()
+
+let win = null
+
+// 画面のファイルを返す。ファイルがないパスは画面の URL とみなして index.html を返す。
+async function serve(request) {
+  const url = new URL(request.url)
+  if (url.host !== 'studio') return new Response('Not found', { status: 404 })
+  let file = path.join(DIST, path.normalize(decodeURIComponent(url.pathname)))
+  const inside = file.startsWith(DIST + path.sep)
+  if (!inside || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    if (path.extname(url.pathname)) return new Response('Not found', { status: 404 })
+    file = path.join(DIST, 'index.html')
+  }
+  const res = await net.fetch(pathToFileURL(file).toString())
+  const headers = new Headers(res.headers)
+  headers.set('Content-Security-Policy', CSP)
+  headers.set('X-Content-Type-Options', 'nosniff')
+  return new Response(res.body, { status: res.status, headers })
+}
+
+const boundsFile = () => path.join(app.getPath('userData'), 'window.json')
+function savedBounds() {
+  try {
+    const b = JSON.parse(fs.readFileSync(boundsFile(), 'utf8'))
+    if (b.width >= 400 && b.height >= 300) return b
+  } catch { /* 初回は既定の大きさで開く */ }
+  return {}
+}
+
+const isOurs = (url) => url === ORIGIN || url.startsWith(`${ORIGIN}/`)
+const openOutside = (url) => { if (/^https:\/\//.test(url)) void shell.openExternal(url) }
+
+function createWindow() {
+  const { width, height, maximized } = savedBounds()
+  win = new BrowserWindow({
+    width: width ?? 1360, height: height ?? 860, minWidth: 400, minHeight: 500, show: false,
+    title: 'スタジオ業務管理', backgroundColor: '#f4f5f7', autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false,
+      spellcheck: false, additionalArguments: [`--studio-version=${app.getVersion()}`],
+    },
+  })
+  if (maximized) win.maximize()
+  win.once('ready-to-show', () => win.show())
+  win.on('close', () => {
+    const b = win.getNormalBounds()
+    try { fs.writeFileSync(boundsFile(), JSON.stringify({ width: b.width, height: b.height, maximized: win.isMaximized() })) } catch { /* 次回は既定の大きさ */ }
+  })
+  win.on('closed', () => { win = null })
+  // 保存していない入力があるときの確認
+  win.webContents.on('will-prevent-unload', (event) => {
+    const leave = dialog.showMessageBoxSync(win, {
+      type: 'warning', buttons: ['画面に戻る', '破棄して閉じる'], defaultId: 0, cancelId: 0,
+      message: '保存していない内容があります。', detail: 'このまま閉じると、入力した内容は失われます。',
+    }) === 1
+    if (leave) event.preventDefault()
+  })
+  // 外部のページはアプリの中では開かず、いつものブラウザで開く
+  win.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' } })
+  win.webContents.on('will-navigate', (event, url) => { if (!isOurs(url)) { event.preventDefault(); openOutside(url) } })
+  void win.loadURL(`${ORIGIN}/`)
+}
+
+function handle(channel, job) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isOurs(event.senderFrame?.url ?? '')) throw new Error('forbidden')
+    return job(event.sender, ...args)
+  })
+}
+
+handle('pdf:save', async (contents, name) => {
+  const safe = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || '企画書.pdf'
+  const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(contents), {
+    defaultPath: path.join(app.getPath('documents'), safe), filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  })
+  if (canceled || !filePath) return false
+  const pdf = await contents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true })
+  await fs.promises.writeFile(filePath, pdf)
+  return true
+})
+
+// オンライン更新 ------------------------------------------------------------
+// 新しいバージョンを裏側でダウンロードし、「再起動して更新」を押したとき、またはアプリを終了したときに入れ替える。
+let update = { state: 'idle' }
+const setUpdate = (next) => {
+  update = next
+  win?.webContents.send('update:state', update)
+}
+autoUpdater.autoDownload = true
+autoUpdater.autoInstallOnAppQuit = true
+autoUpdater.on('checking-for-update', () => setUpdate({ state: 'checking' }))
+autoUpdater.on('update-available', (i) => setUpdate({ state: 'downloading', version: i.version, percent: 0 }))
+autoUpdater.on('download-progress', (p) => setUpdate({ state: 'downloading', version: update.version, percent: Math.round(p.percent) }))
+autoUpdater.on('update-not-available', () => setUpdate({ state: 'latest' }))
+autoUpdater.on('update-downloaded', (i) => setUpdate({ state: 'ready', version: i.version }))
+autoUpdater.on('error', () => setUpdate({ state: 'error' }))
+
+async function check() {
+  if (!app.isPackaged || ['checking', 'downloading', 'ready'].includes(update.state)) return
+  try { await autoUpdater.checkForUpdates() } catch { /* error イベントで画面に知らせる */ }
+}
+handle('update:check', () => check())
+handle('update:state', () => update)
+handle('update:install', () => { if (update.state === 'ready') autoUpdater.quitAndInstall(true, true) })
+
+Menu.setApplicationMenu(Menu.buildFromTemplate([
+  { label: '編集', submenu: [
+    { role: 'undo', label: '元に戻す' }, { role: 'redo', label: 'やり直す' }, { type: 'separator' },
+    { role: 'cut', label: '切り取り' }, { role: 'copy', label: 'コピー' }, { role: 'paste', label: '貼り付け' }, { role: 'selectAll', label: 'すべて選択' }] },
+  { label: '表示', submenu: [
+    { role: 'reload', label: '再読み込み' }, { type: 'separator' },
+    { role: 'zoomIn', label: '拡大', accelerator: 'CmdOrCtrl+=' }, { role: 'zoomOut', label: '縮小' }, { role: 'resetZoom', label: '標準の大きさ' },
+    { type: 'separator' }, { role: 'togglefullscreen', label: '全画面表示' }] },
+]))
+
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus() } })
+app.on('window-all-closed', () => app.quit())
+void app.whenReady().then(() => {
+  protocol.handle('app', serve)
+  session.defaultSession.setPermissionRequestHandler((_c, permission, done) => done(permission === 'clipboard-sanitized-write'))
+  createWindow()
+  void check()
+  setInterval(() => void check(), CHECK_EVERY)
+})

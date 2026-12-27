@@ -1,0 +1,29 @@
+appId: internal.studio.management
+productName: スタジオ業務管理
+artifactName: studio-management-setup-${version}.${ext}
+copyright: ""
+directories:
+  output: release
+files:
+  - dist/**
+  - electron/**
+  - package.json
+electronLanguages: [ja, en-US]
+win:
+  executableName: studio-management
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  shortcutName: スタジオ業務管理
+  installerLanguages: [ja_JP, en_US]
+  language: "1041"
+# 更新ファイルの配布先。公開リポジトリの Releases を使う。
+# GitHub Actions では変数 RELEASE_REPO から決まる。手元で作るときは環境変数 RELEASE_OWNER と RELEASE_NAME を指定する。
+publish:
+  provider: github
+  owner: ${env.RELEASE_OWNER}
+  repo: ${env.RELEASE_NAME}

@@ -1,0 +1,42 @@
+# v1.0.1 のようなタグを付けると、Windows版を作成して配布用リポジトリの Releases に公開する。
+name: Windows版のリリース
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write # 同じリポジトリで公開する場合に必要
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      # 配布用リポジトリ。変数 RELEASE_REPO を設定しない場合は、このリポジトリで公開する。
+      RELEASE_REPO: ${{ vars.RELEASE_REPO || github.repository }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: 設定とバージョンの確認
+        run: |
+          [ -n "$VITE_SUPABASE_URL" ] && [ -n "$VITE_SUPABASE_PUBLISHABLE_KEY" ] || { echo "::error::Variables に VITE_SUPABASE_URL と VITE_SUPABASE_PUBLISHABLE_KEY を登録してください。"; exit 1; }
+          V=$(node -p "require('./package.json').version")
+          [ "v$V" = "$GITHUB_REF_NAME" ] || { echo "::error::タグ $GITHUB_REF_NAME と package.json の $V が一致しません。"; exit 1; }
+      - run: npm ci
+      - run: npm run build
+      - name: インストーラーの作成
+        run: npx electron-builder --win --publish never -c.publish.provider=github -c.publish.owner="${RELEASE_REPO%%/*}" -c.publish.repo="${RELEASE_REPO##*/}"
+      - name: 起動の確認
+        run: npx vitest run tests/desktop.test.ts
+        env:
+          DESKTOP_EXE: release/win-unpacked/studio-management.exe
+      - name: 公開
+        run: gh release create "$GITHUB_REF_NAME" --repo "$RELEASE_REPO" --title "$GITHUB_REF_NAME" --notes "Windows版 $GITHUB_REF_NAME" release/*.exe release/*.blockmap release/latest.yml
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}

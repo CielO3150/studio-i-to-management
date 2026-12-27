@@ -1,0 +1,53 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', system-ui, sans-serif;
+  --color-navy-50: #f1f4f9;
+  --color-navy-100: #e1e7f0;
+  --color-navy-200: #c3cede;
+  --color-navy-400: #6e83a6;
+  --color-navy-600: #34486b;
+  --color-navy-700: #283a59;
+  --color-navy-800: #1d2b45;
+  --color-navy-900: #141e31;
+  --color-ink: #16191f;
+  --color-sub: #5a6270;
+  --color-line: #dfe2e7;
+  --color-bg: #f5f6f8;
+  --color-danger: #a32d2d;
+  --color-warn: #85560b;
+  --color-ok: #2c6448;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-bg text-ink text-sm antialiased; line-height: 1.6; }
+  button:not(:disabled), select, [role='button'] { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-navy-600); outline-offset: 1px; }
+  h1, h2, h3 { text-wrap: balance; }
+}
+
+@utility input {
+  @apply w-full rounded-md border border-line bg-white px-2.5 py-1.5 text-ink placeholder:text-gray-400 disabled:bg-gray-50 disabled:text-sub;
+  min-height: 36px;
+}
+@utility panel { @apply rounded-lg border border-line bg-white; }
+@utility link { @apply text-navy-700 underline-offset-2 hover:underline; }
+
+/* iOS は 16px 未満の入力欄で画面を拡大するため */
+@media (max-width: 767px) { .input { font-size: 16px; min-height: 40px; } }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+@page { size: A4; margin: 18mm 16mm; }
+@media print {
+  html, body { background: #fff !important; }
+  body { background: #fff; font-size: 10.5pt; }
+  .no-print { display: none !important; }
+  .print-plain { border: 0 !important; padding: 0 !important; }
+  .print-keep { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+}
