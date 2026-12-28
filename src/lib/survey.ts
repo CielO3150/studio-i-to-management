@@ -1,4 +1,4 @@
-import type { Answer, Question, Survey } from './types'
+import type { Answer, Mark, Question, Survey } from './types'
 
 const newId = () => crypto.randomUUID().slice(0, 8)
 export const question = (section = '', text = ''): Question => ({ id: newId(), section, text })
@@ -75,24 +75,31 @@ export function sections(list: Question[]) {
   return out
 }
 
-export interface Result { q: Question; no: number; checked: string[]; notes: { name: string; note: string }[] }
-/** 質問ごとに、印を付けた人と書かれた回答をまとめる。only を渡すと1人分にする。 */
+export const MARKS: { id: Mark; sign: string; name: string }[] = [
+  { id: 'ok', sign: '○', name: 'まる' }, { id: 'partial', sign: '△', name: 'さんかく' }, { id: 'ng', sign: '×', name: 'ばつ' }, { id: 'unchecked', sign: '−', name: '未確認' },
+]
+export const signOf = (mark: Mark | '') => MARKS.find((m) => m.id === mark)?.sign ?? ''
+
+const answered = (a: Answer) => Boolean(a.mark || a.note.trim())
+export interface Result { q: Question; no: number; marks: Record<Mark, string[]>; notes: { name: string; mark: Mark | ''; note: string }[] }
+/** 質問ごとに、付けられた印と書かれた回答をまとめる。確認用のチェックは含めない。only を渡すと1人分にする。 */
 export function results(s: Survey, answers: Answer[], person: (id: string) => string, only?: string): Result[] {
   return s.questions.map((q, i) => {
     const mine = answers.filter((a) => a.question_id === q.id && (!only || a.profile_id === only))
-    return { q, no: i + 1, checked: mine.filter((a) => a.checked).map((a) => person(a.profile_id)), notes: mine.filter((a) => a.note.trim()).map((a) => ({ name: person(a.profile_id), note: a.note.trim() })) }
+    const by = (m: Mark) => mine.filter((a) => a.mark === m).map((a) => person(a.profile_id))
+    return { q, no: i + 1, marks: { ok: by('ok'), partial: by('partial'), ng: by('ng'), unchecked: by('unchecked') }, notes: mine.filter((a) => a.note.trim()).map((a) => ({ name: person(a.profile_id), mark: a.mark, note: a.note.trim() })) }
   })
 }
-export const people = (answers: Answer[]) => [...new Set(answers.filter((a) => a.checked || a.note.trim()).map((a) => a.profile_id))]
+export const people = (answers: Answer[]) => [...new Set(answers.filter(answered).map((a) => a.profile_id))]
 
 export function resultText(s: Survey, list: Result[], who: string, at: string) {
-  const lines = [s.title, `対象: ${who}`, `出力: ${at}`, '']
+  const lines = [s.title, `対象: ${who}`, `出力: ${at}`, '印: ○ まる、△ さんかく、× ばつ、− 未確認', '']
   let section = ''
   for (const r of list) {
     if (r.q.section !== section) { section = r.q.section; lines.push('', section) }
-    lines.push(`${r.checked.length ? '[x]' : '[ ]'} ${r.no}. ${r.q.text}`)
-    if (r.checked.length) lines.push(`    チェック: ${r.checked.join('、')}`)
-    for (const n of r.notes) lines.push(`    ${n.name}: ${n.note.replace(/\n/g, '\n      ')}`)
+    lines.push(`${r.no}. ${r.q.text}`)
+    for (const m of MARKS) if (r.marks[m.id].length) lines.push(`    ${m.sign} ${r.marks[m.id].length}人: ${r.marks[m.id].join('、')}`)
+    for (const n of r.notes) lines.push(`    ${n.name}${n.mark && `（${signOf(n.mark)}）`}: ${n.note.replace(/\n/g, '\n      ')}`)
   }
   return lines.join('\n').replace(/\n{3,}/g, '\n\n') + '\n'
 }

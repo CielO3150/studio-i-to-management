@@ -5,14 +5,15 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { useDirectory } from '../auth'
 import { TaskRows } from '../components/tasks'
 import { LinkText } from '../components/text'
+import { PopOut } from '../components/popout'
 import { Button, cx, Empty, Field, IconButton, LoadError, Loading, Modal, Notice, PageHeader, Panel, Progress, Select, Tabs, Tag, useAction, useFeedback } from '../components/ui'
 import { useUnsaved } from '../components/unsaved'
 import { useAnswers, useSurveys, useTasks } from '../lib/data'
 import { fmtDateTime } from '../lib/date'
 import { copyText, download, toCsv } from '../lib/files'
 import { AppError, rpc } from '../lib/supabase'
-import { parseSurvey, people, question, readText, results, resultText, sections } from '../lib/survey'
-import type { Answer, Question, Survey } from '../lib/types'
+import { MARKS, parseSurvey, people, question, readText, results, resultText, sections, signOf } from '../lib/survey'
+import type { Answer, Mark, Question, Survey } from '../lib/types'
 
 export function SurveyTable({ rows, empty }: { rows: Survey[]; empty: string }) {
   const { person } = useDirectory()
@@ -204,7 +205,7 @@ function Detail({ s, answers }: { s: Survey; answers: Answer[] }) {
   const who = people(answers)
   const linked = (useTasks().data ?? []).filter((t) => t.surveys.some((x) => x.survey_id === s.id))
   const mine = answers.filter((x) => x.profile_id === dir.me.id)
-  const checked = s.questions.filter((q) => mine.some((x) => x.question_id === q.id && x.checked)).length
+  const finished = s.questions.filter((q) => mine.some((x) => x.question_id === q.id && settled(x))).length
   const base = `/projects/${s.project_id}/surveys`
   const refresh = () => qc.invalidateQueries({ queryKey: ['surveys', s.project_id] })
   const remove = async () => {
@@ -215,6 +216,7 @@ function Detail({ s, answers }: { s: Survey; answers: Answer[] }) {
   return (
     <>
       <PageHeader title={s.title} sub={<span className="flex flex-wrap items-center gap-2"><Tag tone={s.closed ? 'gray' : 'green'}>{s.closed ? '締め切り' : '回答受付中'}</Tag>{s.questions.length}問 / 回答 {who.length}人<Link className="link" to={base}>アンケート一覧</Link></span>}>
+        <PopOut name={s.title} />
         {(s.created_by === dir.me.id || dir.canManage(s.project_id)) && <Button variant="danger" icon={Trash2} busy={busy} onClick={() => void remove()}>削除</Button>}
         <Button icon={s.closed ? Unlock : Lock} busy={busy} onClick={() => void close()}>{s.closed ? '受付を再開' : '締め切る'}</Button>
         <Link to={`${base}/${s.id}/edit`}><Button icon={Pencil} tabIndex={-1}>編集</Button></Link>
@@ -224,7 +226,7 @@ function Detail({ s, answers }: { s: Survey; answers: Answer[] }) {
         {linked.length > 0 && <div className="mb-4"><Panel title="紐づいているタスク" flush><TaskRows tasks={linked} empty="" /></Panel></div>}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <Tabs label="表示の切り替え" value={tab} items={{ answer: '自分の回答', result: '結果' }} onChange={setTab} />
-          {tab === 'answer' && <div className="w-64"><Progress done={checked} total={s.questions.length} label="チェックした質問" /></div>}
+          {tab === 'answer' && <div className="w-64"><Progress done={finished} total={s.questions.length} label="答えた質問" /></div>}
         </div>
         {tab === 'answer' ? <Answers s={s} mine={mine} /> : <Results s={s} answers={answers} who={who} />}
       </div>
@@ -232,16 +234,19 @@ function Detail({ s, answers }: { s: Survey; answers: Answer[] }) {
   )
 }
 
+/** 「未確認」だけの質問は、まだ答えていないものとして数える */
+const settled = (a: Answer) => Boolean((a.mark && a.mark !== 'unchecked') || a.note.trim())
+
 function Answers({ s, mine }: { s: Survey; mine: Answer[] }) {
   const steps = sections(s.questions)
   const [at, setAt] = useState(0)
   const now = Math.min(at, steps.length - 1)
   const top = useRef<HTMLDivElement>(null)
   const go = (i: number) => { setAt(i); requestAnimationFrame(() => top.current?.scrollIntoView({ block: 'start' })) }
-  const answered = (q: Question) => mine.some((x) => x.question_id === q.id && (x.checked || x.note.trim()))
+  const answered = (q: Question) => mine.some((x) => x.question_id === q.id && settled(x))
   return (
     <div ref={top} className="scroll-mt-4">
-      {s.closed ? <div className="mb-4"><Notice>回答を締め切っています。</Notice></div> : <p className="mb-3 text-xs text-sub">チェックと回答は、入力するたびに自動で保存します。</p>}
+      {s.closed ? <div className="mb-4"><Notice>回答を締め切っています。</Notice></div> : <p className="mb-3 text-xs text-sub">回答は入力するたびに自動で保存します。左のチェックは自分の確認用で、結果には入りません。</p>}
       {steps.length > 1 && (
         <ol aria-label="ステップ" className="mb-4 grid gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">{steps.map((g, i) => {
           const done = g.items.filter(({ q }) => answered(q)).length
@@ -271,15 +276,17 @@ function Answers({ s, mine }: { s: Survey; mine: Answer[] }) {
   )
 }
 
+const MARK_TONE: Record<Mark, string> = { ok: 'tone-green', partial: 'tone-amber', ng: 'tone-red', unchecked: 'tone-gray' }
 function AnswerRow({ survey, q, no, saved }: { survey: Survey; q: Question; no: number; saved?: Answer }) {
   const { me } = useDirectory()
   const qc = useQueryClient()
   const { fail } = useFeedback()
   const [checked, setChecked] = useState(saved?.checked ?? false)
+  const [mark, setMark] = useState<Mark | ''>(saved?.mark ?? '')
   const [note, setNote] = useState(saved?.note ?? '')
   const [state, setState] = useState<'' | 'saving' | 'saved' | 'failed'>('')
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const waiting = useRef<{ p_checked?: boolean; p_note?: string }>({})
+  const waiting = useRef<{ p_checked?: boolean; p_mark?: Mark | ''; p_note?: string }>({})
   const chain = useRef(Promise.resolve())
   const flush = () => {
     clearTimeout(timer.current)
@@ -293,7 +300,7 @@ function AnswerRow({ survey, q, no, saved }: { survey: Survey; q: Question; no: 
         await rpc('answer_survey', { p_survey: survey.id, p_question: q.id, ...patch })
         qc.setQueryData<Answer[]>(['answers', survey.id], (list = []) => {
           const old = list.find((x) => x.question_id === q.id && x.profile_id === me.id)
-          const next = { question_id: q.id, profile_id: me.id, checked: patch.p_checked ?? old?.checked ?? false, note: patch.p_note ?? old?.note ?? '', updated_at: new Date().toISOString() }
+          const next = { question_id: q.id, profile_id: me.id, checked: patch.p_checked ?? old?.checked ?? false, mark: patch.p_mark ?? old?.mark ?? '', note: patch.p_note ?? old?.note ?? '', updated_at: new Date().toISOString() }
           return old ? list.map((x) => (x === old ? next : x)) : [...list, next]
         })
         setState('saved')
@@ -318,13 +325,20 @@ function AnswerRow({ survey, q, no, saved }: { survey: Survey; q: Question; no: 
   return (
     <li className={cx('px-4 py-3', checked && 'bg-accent-soft')}>
       <label className="flex cursor-pointer items-start gap-3">
-        <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-(--accent)" disabled={survey.closed} checked={checked} onChange={(e) => { setChecked(e.target.checked); waiting.current.p_checked = e.target.checked; flush() }} />
+        <input type="checkbox" title="自分の確認用（結果には入りません）" className="mt-0.5 size-5 shrink-0 accent-(--accent)" disabled={survey.closed} checked={checked} onChange={(e) => { setChecked(e.target.checked); waiting.current.p_checked = e.target.checked; flush() }} />
         <span id={id} className="min-w-0 flex-1 break-words whitespace-pre-wrap"><span className="mr-1.5 text-sub tabular-nums">{no}.</span>{q.text}</span>
       </label>
-      <div className="mt-2 flex items-start gap-3 pl-8">
-        <textarea aria-label={`質問${no}の回答`} aria-describedby={id} placeholder="回答・メモ" rows={1} className="input field-sizing-content" maxLength={5000} disabled={survey.closed} value={note}
+      <div className="mt-2 flex flex-wrap items-start gap-x-3 gap-y-2 pl-8">
+        <div role="group" aria-label={`質問${no}の印`} className="flex shrink-0 gap-1">{MARKS.map((m) => (
+          <button key={m.id} type="button" aria-label={m.name} title={m.name} aria-pressed={mark === m.id} disabled={survey.closed}
+            onClick={() => { const next = mark === m.id ? '' : m.id; setMark(next); waiting.current.p_mark = next; flush() }}
+            className={cx('tone size-9 rounded-md border text-lg leading-none font-bold disabled:opacity-60', mark === m.id ? `${MARK_TONE[m.id]} border-2! text-(--tone)` : 'border-line! bg-surface! text-sub hover:bg-hover!')}>{m.sign}</button>
+        ))}</div>
+        <div className="flex min-w-44 flex-1 items-start gap-2">
+        <textarea aria-label={`質問${no}の回答`} aria-describedby={id} placeholder="入力" rows={1} className="input field-sizing-content" maxLength={5000} disabled={survey.closed} value={note}
           onChange={(e) => { setNote(e.target.value); waiting.current.p_note = e.target.value; clearTimeout(timer.current); timer.current = setTimeout(() => latest.current(), 800) }} onBlur={flush} />
         <span aria-live="polite" className="w-20 shrink-0 pt-2 text-xs whitespace-nowrap text-sub">{state === 'saving' ? '保存中' : state === 'saved' ? <span className="flex items-center gap-1"><Check size={13} className="text-ok" />保存済み</span> : state === 'failed' && <button type="button" className="text-danger underline" onClick={flush}>再送する</button>}</span>
+        </div>
       </div>
     </li>
   )
@@ -342,8 +356,8 @@ function Results({ s, answers, who }: { s: Survey; answers: Answer[]; who: strin
   const csv = () => {
     const ids = only ? [only] : who
     const get = (q: string, p: string) => answers.find((a) => a.question_id === q && a.profile_id === p)
-    return toCsv([['番号', 'ステップ', '質問', 'チェックした人数', ...ids.flatMap((p) => [`${person(p)} チェック`, `${person(p)} 回答`])],
-      ...list.map((r) => [r.no, r.q.section, r.q.text, r.checked.length, ...ids.flatMap((p) => [get(r.q.id, p)?.checked ? '○' : '', get(r.q.id, p)?.note ?? ''])])])
+    return toCsv([['番号', 'ステップ', '質問', ...MARKS.map((m) => `${m.sign} ${m.name}`), ...ids.flatMap((p) => [`${person(p)} 印`, `${person(p)} 入力`])],
+      ...list.map((r) => [r.no, r.q.section, r.q.text, ...MARKS.map((m) => r.marks[m.id].length), ...ids.flatMap((p) => [signOf(get(r.q.id, p)?.mark ?? ''), get(r.q.id, p)?.note ?? ''])])])
   }
   return (
     <>
@@ -359,9 +373,11 @@ function Results({ s, answers, who }: { s: Survey; answers: Answer[]; who: strin
             const r = list[no - 1]
             return (
               <li key={r.q.id} className="px-4 py-3">
-                <div className="flex items-start justify-between gap-3"><p className="min-w-0 break-words whitespace-pre-wrap"><span className="mr-1.5 text-sub tabular-nums">{no}.</span>{r.q.text}</p>
-                  <Tag tone={r.checked.length ? 'green' : 'gray'} icon={r.checked.length ? Check : undefined}>{only ? (r.checked.length ? 'チェックあり' : 'なし') : `${r.checked.length} / ${who.length}人`}</Tag></div>
-                {!only && r.checked.length > 0 && <p className="mt-1 text-xs text-sub">チェック: {r.checked.join('、')}</p>}
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1"><p className="min-w-52 flex-1 break-words whitespace-pre-wrap"><span className="mr-1.5 text-sub tabular-nums">{no}.</span>{r.q.text}</p>
+                  <span className="flex gap-1">{MARKS.filter((m) => !only || r.marks[m.id].length).map((m) => (
+                    <span key={m.id} title={r.marks[m.id].join('、') || undefined} className={cx('tone inline-flex h-6 items-center gap-1 rounded-sm border px-1.5 text-xs tabular-nums', r.marks[m.id].length ? `${MARK_TONE[m.id]} text-(--tone)` : 'border-line! bg-surface! text-sub/60')}><span className="text-sm font-bold"><span aria-hidden="true">{m.sign}</span><span className="sr-only">{m.name}</span></span>{!only && `${r.marks[m.id].length}人`}</span>
+                  ))}</span></div>
+                {!only && MARKS.some((m) => r.marks[m.id].length) && <p className="mt-1 text-xs text-sub">{MARKS.filter((m) => r.marks[m.id].length).map((m) => `${m.sign} ${r.marks[m.id].join('、')}`).join(' / ')}</p>}
                 {r.notes.length > 0 && <dl className="mt-2 space-y-1.5 rounded-md bg-muted px-3 py-2">{r.notes.map((n) => <div key={n.name} className="grid gap-x-3 md:grid-cols-[8rem_1fr]"><dt className="truncate text-xs leading-6 text-sub">{n.name}</dt><dd className="min-w-0 break-words whitespace-pre-wrap"><LinkText>{n.note}</LinkText></dd></div>)}</dl>}
               </li>
             )

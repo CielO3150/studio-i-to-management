@@ -5,6 +5,7 @@ import { useParams } from 'react-router'
 import { useDirectory } from '../auth'
 import { LinkText } from '../components/text'
 import { Avatar, Button, Empty, IconButton, LoadError, Loading, PageHeader, SearchBox, useAction, useFeedback } from '../components/ui'
+import { PopOut } from '../components/popout'
 import { useUnsaved } from '../components/unsaved'
 import { useNotes } from '../lib/data'
 import { fmtDateTime } from '../lib/date'
@@ -40,7 +41,7 @@ export function Notes() {
   const rows = q.data.filter((n) => !word || n.body.toLowerCase().includes(word) || person(n.created_by).toLowerCase().includes(word))
   return (
     <>
-      <PageHeader title="メモ" sub={projectName(projectId)} />
+      <PageHeader title="メモ" sub={projectName(projectId)}><PopOut name="メモ" /></PageHeader>
       <div className="max-w-4xl space-y-4">
         <form className="panel p-4" onSubmit={(e) => { e.preventDefault(); void save(null, text).then((ok) => { if (ok) setText('') }) }}>
           <textarea aria-label="新しいメモ" placeholder="思いついたことや決まったことを書く" className="input field-sizing-content min-h-24" maxLength={10000} value={text} onChange={(e) => setText(e.target.value)} />

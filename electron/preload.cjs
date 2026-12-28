@@ -8,6 +8,9 @@ contextBridge.exposeInMainWorld('studioDesktop', {
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   openDownloadPage: () => ipcRenderer.invoke('update:page'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
+  openWindow: (path, pinned) => ipcRenderer.invoke('window:open', String(path), Boolean(pinned)),
+  setPinned: (on) => ipcRenderer.invoke('window:pin', Boolean(on)),
+  isPinned: () => ipcRenderer.invoke('window:pinned'),
   onUpdate: (listener) => {
     const handler = (_event, state) => listener(state)
     ipcRenderer.on('update:state', handler)

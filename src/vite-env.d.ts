@@ -12,6 +12,10 @@ interface Window {
     checkForUpdates(): Promise<void>
     openDownloadPage(): Promise<void>
     installUpdate(): Promise<void>
+    /** アプリの中の画面を、もう1つの窓で開く */
+    openWindow(path: string, pinned: boolean): Promise<void>
+    setPinned(on: boolean): Promise<boolean>
+    isPinned(): Promise<boolean>
     onUpdate(listener: (s: UpdateState) => void): () => void
   }
 }

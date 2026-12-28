@@ -571,9 +571,14 @@ describe('1.2 で追加した機能の権限', () => {
     expect((await a.rpc('answer_survey', { p_survey: s.id, p_question: 'q1', p_checked: true })).error).toBeNull()
     expect((await a.rpc('answer_survey', { p_survey: s.id, p_question: 'q1', p_note: 'はい' })).error).toBeNull()
     expect((await lead.rpc('answer_survey', { p_survey: s.id, p_question: 'q1', p_note: 'いいえ' })).error).toBeNull()
-    const { data } = await lead.from('survey_answers').select('profile_id,checked,note').eq('survey_id', s.id)
+    expect((await a.rpc('answer_survey', { p_survey: s.id, p_question: 'q1', p_mark: 'partial' })).error).toBeNull()
+    await denied(a.rpc('answer_survey', { p_survey: s.id, p_question: 'q1', p_mark: 'maybe' }), 'PT422')
+    const { data } = await lead.from('survey_answers').select('profile_id,checked,mark,note').eq('survey_id', s.id)
     expect(data).toHaveLength(2)
-    expect(data).toContainEqual({ profile_id: id.a, checked: true, note: 'はい' })
+    expect(data).toContainEqual({ profile_id: id.a, checked: true, mark: 'partial', note: 'はい' })
+    // 印を空にすると外れる
+    expect((await a.rpc('answer_survey', { p_survey: s.id, p_question: 'q1', p_mark: '' })).error).toBeNull()
+    expect((await a.from('survey_answers').select('mark,note').eq('survey_id', s.id).eq('profile_id', id.a)).data).toEqual([{ mark: '', note: 'はい' }])
     await denied(a.rpc('answer_survey', { p_survey: s.id, p_question: 'q9', p_checked: true }), 'PT409')
     await denied(b.rpc('answer_survey', { p_survey: s.id, p_question: 'q1', p_checked: true }), 'PT404')
     expect((await b.from('survey_answers').select('note').eq('survey_id', s.id)).data).toEqual([])
@@ -654,6 +659,11 @@ describe('1.2 で追加した機能の権限', () => {
     await ok(admin.rpc('import_backup', { p_backup: backup }).then((r) => ({ ...r, data: r.data ?? true })))
     expect(await row(a, 'project_notes', n)).toMatchObject({ body: '残したいメモ' })
     expect(await row(a, 'board_items', item)).toMatchObject({ body: '残したい付箋' })
+    // 1.2 のバックアップには、アンケートの印がない
+    const before = structuredClone(backup)
+    expect(before.tables.survey_answers.length).toBeGreaterThan(0)
+    for (const x of before.tables.survey_answers) delete x.mark
+    expect((await admin.rpc('import_backup', { p_backup: before })).error).toBeNull()
     const old = structuredClone(backup)
     for (const k of ['project_notes', 'board_items', 'surveys', 'survey_answers']) delete old.tables[k]
     for (const p of old.tables.proposals) delete p.files

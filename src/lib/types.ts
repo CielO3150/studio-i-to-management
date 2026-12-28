@@ -139,7 +139,9 @@ export interface Survey {
   created_at: string
   updated_at: string
 }
-export interface Answer { question_id: string; profile_id: string; checked: boolean; note: string; updated_at: string }
+export type Mark = 'ok' | 'partial' | 'ng' | 'unchecked'
+/** checked は答える人が自分で使う確認用の印で、集計には含めない */
+export interface Answer { question_id: string; profile_id: string; checked: boolean; mark: Mark | ''; note: string; updated_at: string }
 export interface Notification {
   id: string
   type: string

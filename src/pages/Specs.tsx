@@ -6,6 +6,7 @@ import { useDirectory } from '../auth'
 import { FilePanel, FilePicker, removeFiles, uploadFiles } from '../components/files'
 import { DocText } from '../components/text'
 import { Button, Empty, Field, LoadError, Loading, Modal, Notice, PageHeader, Panel, SearchBox, useAction, useFeedback } from '../components/ui'
+import { PopOut } from '../components/popout'
 import { useUnsaved } from '../components/unsaved'
 import { refreshSpec, useSpec, useSpecs } from '../lib/data'
 import { fmtDateTime } from '../lib/date'
@@ -137,6 +138,7 @@ export function SpecPage() {
   return (
     <>
       <PageHeader title="仕様書" sub={<Link className="link" to={`/projects/${projectId}/specs`}>{dir.projectName(projectId!)}の仕様書一覧</Link>}>
+        <PopOut name={s.title} />
         {(s.created_by === dir.me.id || dir.canManage(s.project_id)) && <Button variant="danger" icon={Trash2} busy={busy} onClick={() => void remove()}>削除</Button>}
         <Button icon={FileDown} onClick={() => void pdf()}>PDF出力</Button>
         <Link to={`/projects/${projectId}/specs/${s.id}/edit`}><Button variant="primary" icon={Pencil} tabIndex={-1}>編集</Button></Link>

@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { useDirectory } from '../auth'
 import { LinkText } from '../components/text'
 import { Button, cx, Empty, IconButton, LoadError, Loading, Modal, PageHeader, Panel, ProposalStatusTag, SearchBox, useFeedback } from '../components/ui'
+import { PopOut } from '../components/popout'
 import { useBoard, useProposals, useSpecs } from '../lib/data'
 import { rpc } from '../lib/supabase'
 import type { BoardColor, BoardItem, BoardKind } from '../lib/types'
@@ -115,7 +116,7 @@ export function Board() {
   const q = useBoard(projectId)
   return (
     <>
-      <PageHeader title="ホワイトボード" sub={`${projectName(projectId)} / 参加メンバー全員で同時に編集できます`} />
+      <PageHeader title="ホワイトボード" sub={`${projectName(projectId)} / 参加メンバー全員で同時に編集できます`}><PopOut name="ホワイトボード" /></PageHeader>
       {q.isPending ? <Loading /> : q.error ? <LoadError error={q.error} retry={() => void q.refetch()} /> : <Canvas key={projectId} projectId={projectId} remote={q.data} />}
     </>
   )

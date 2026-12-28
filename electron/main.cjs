@@ -38,11 +38,11 @@ async function serve(request) {
   return new Response(res.body, { status: res.status, headers })
 }
 
-const boundsFile = () => path.join(app.getPath('userData'), 'window.json')
-function savedBounds() {
+const boundsFile = (name) => path.join(app.getPath('userData'), `${name}.json`)
+function savedBounds(name) {
   try {
-    const b = JSON.parse(fs.readFileSync(boundsFile(), 'utf8'))
-    if (b.width >= 400 && b.height >= 300) return b
+    const b = JSON.parse(fs.readFileSync(boundsFile(name), 'utf8'))
+    if (b.width >= 300 && b.height >= 240) return b
   } catch { /* 初回は既定の大きさで開く */ }
   return {}
 }
@@ -53,48 +53,69 @@ const openOutside = (url) => { if (isWeb(url)) void shell.openExternal(url) }
 // 並べて開くページは、アプリのデータと切り離した領域で表示する
 const PAGES = 'persist:pages'
 
-function createWindow() {
-  const { width, height, maximized } = savedBounds()
-  win = new BrowserWindow({
-    width: width ?? 1360, height: height ?? 860, minWidth: 400, minHeight: 500, show: false,
+function newWindow(name, size) {
+  const { width, height, maximized } = savedBounds(name)
+  const w = new BrowserWindow({
+    ...size, width: width ?? size.width, height: height ?? size.height, show: false,
     title: 'I-TO', backgroundColor: '#f5f6f8', autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false,
       spellcheck: false, webviewTag: true, additionalArguments: [`--studio-version=${app.getVersion()}`],
     },
   })
-  if (maximized) win.maximize()
-  win.once('ready-to-show', () => win.show())
-  win.on('close', () => {
-    const b = win.getNormalBounds()
-    try { fs.writeFileSync(boundsFile(), JSON.stringify({ width: b.width, height: b.height, maximized: win.isMaximized() })) } catch { /* 次回は既定の大きさ */ }
+  if (maximized) w.maximize()
+  w.once('ready-to-show', () => w.show())
+  w.on('close', () => {
+    const b = w.getNormalBounds()
+    try { fs.writeFileSync(boundsFile(name), JSON.stringify({ width: b.width, height: b.height, maximized: w.isMaximized() })) } catch { /* 次回は既定の大きさ */ }
   })
-  win.on('closed', () => { win = null })
   // 保存していない入力があるときの確認
-  win.webContents.on('will-prevent-unload', (event) => {
-    const leave = dialog.showMessageBoxSync(win, {
+  w.webContents.on('will-prevent-unload', (event) => {
+    const leave = dialog.showMessageBoxSync(w, {
       type: 'warning', buttons: ['画面に戻る', '破棄して閉じる'], defaultId: 0, cancelId: 0,
       message: '保存していない内容があります。', detail: 'このまま閉じると、入力した内容は失われます。',
     }) === 1
     if (leave) event.preventDefault()
   })
   // 外部のページはアプリの中では開かず、いつものブラウザで開く
-  win.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' } })
-  win.webContents.on('will-navigate', (event, url) => { if (!isOurs(url)) { event.preventDefault(); openOutside(url) } })
+  w.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' } })
+  w.webContents.on('will-navigate', (event, url) => { if (!isOurs(url)) { event.preventDefault(); openOutside(url) } })
   // 右側に並べて開くページ。アプリの機能には触れさせず、http と https だけを表示する。plugins は PDF を表示するために使う
-  win.webContents.on('will-attach-webview', (event, prefs, params) => {
+  w.webContents.on('will-attach-webview', (event, prefs, params) => {
     delete prefs.preload
     Object.assign(prefs, { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false, allowRunningInsecureContent: false, plugins: true })
     if (!isWeb(params.src) || params.partition !== PAGES) event.preventDefault()
   })
-  win.webContents.on('did-attach-webview', (_event, page) => {
+  w.webContents.on('did-attach-webview', (_event, page) => {
     // 新しいタブで開くリンクは、同じ場所に表示する
     page.setWindowOpenHandler(({ url }) => { if (isWeb(url)) void page.loadURL(url).catch(() => {}); return { action: 'deny' } })
     const guard = (event, url) => { if (!isWeb(url)) event.preventDefault() }
     page.on('will-navigate', guard)
     page.on('will-redirect', guard)
   })
+  return w
+}
+function createWindow() {
+  win = newWindow('window', { width: 1360, height: 860, minWidth: 400, minHeight: 500 })
+  win.on('closed', () => { win = null })
   void win.loadURL(`${ORIGIN}/`)
+}
+
+// ほかのアプリの上に出し続ける。Windows ではタスクバーや、枠なしで全画面にしたゲームより手前になる
+const pin = (w, on) => { w.setAlwaysOnTop(on, 'screen-saver'); return w.isAlwaysOnTop() }
+const others = new Map()
+function openWindow(target, pinned) {
+  const url = new URL(target, `${ORIGIN}/`)
+  if (!target.startsWith('/') || url.host !== 'studio' || url.protocol !== 'app:') throw new Error('forbidden')
+  // 同じものを開いているときは、その窓を手前に出す
+  let w = others.get(url.href)
+  if (!w) {
+    w = newWindow('popout', { width: 480, height: 720, minWidth: 320, minHeight: 260 })
+    others.set(url.href, w)
+    w.on('closed', () => others.delete(url.href))
+    void w.loadURL(url.href)
+  } else { if (w.isMinimized()) w.restore(); w.focus() }
+  if (pinned) pin(w, true)
 }
 
 function handle(channel, job) {
@@ -104,6 +125,9 @@ function handle(channel, job) {
   })
 }
 
+handle('window:open', (_contents, target, pinned) => openWindow(target, pinned))
+handle('window:pin', (contents, on) => pin(BrowserWindow.fromWebContents(contents), on))
+handle('window:pinned', (contents) => BrowserWindow.fromWebContents(contents).isAlwaysOnTop())
 handle('pdf:save', async (contents, name) => {
   const safe = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || 'I-TO.pdf'
   const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(contents), {
@@ -170,7 +194,7 @@ Menu.setApplicationMenu(Menu.buildFromTemplate([
     { type: 'separator' }, { role: 'togglefullscreen', label: '全画面表示' }] },
 ]))
 
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus() } })
+app.on('second-instance', () => { if (!win) createWindow(); else { if (win.isMinimized()) win.restore(); win.focus() } })
 app.on('window-all-closed', () => app.quit())
 void app.whenReady().then(() => {
   protocol.handle('app', serve)

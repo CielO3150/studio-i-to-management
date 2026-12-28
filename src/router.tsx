@@ -12,6 +12,7 @@ import { ProposalEdit, ProposalPage, Proposals } from './pages/Proposals'
 import { SpecEdit, SpecPage, Specs } from './pages/Specs'
 import { SurveyEdit, SurveyPage, Surveys } from './pages/Surveys'
 import { TaskPage, Tasks } from './pages/Tasks'
+import { View } from './pages/View'
 
 function Crash() {
   console.error(useRouteError())
@@ -67,6 +68,7 @@ export const router = createBrowserRouter([
       { path: '/activity', element: <ActivityPage /> },
       { path: '/notifications', element: <Notifications /> },
       { path: '/settings', element: <Settings /> },
+      { path: '/view', element: <View /> },
       { path: '*', element: <NotFound /> },
     ],
   },

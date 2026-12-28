@@ -31,7 +31,7 @@ export async function removeFiles(bucket: FileBucket, list: SpecFile[]) {
   if (list.length) await supabase.storage.from(bucket).remove(list.map((f) => f.path))
 }
 
-async function load(bucket: FileBucket, f: SpecFile) {
+export async function loadFile(bucket: FileBucket, f: Pick<SpecFile, 'path' | 'name'>) {
   const { data, error } = await supabase.storage.from(bucket).download(f.path)
   if (error) throw new AppError(`「${f.name}」を読み込めませんでした。通信を確認して、もう一度お試しください。`)
   return data
@@ -54,7 +54,7 @@ export function FilePicker({ bucket, kept, added, onChange }: { bucket: FileBuck
     <div>
       <div className="mb-1 text-xs font-medium text-sub">添付ファイル</div>
       {kept.length + added.length > 0 && <ul className="mb-2 divide-y divide-line rounded-md border border-line">
-        {kept.map((f) => row(f.path, f.name, f.size, () => load(bucket, f), () => onChange(kept.filter((x) => x !== f), added)))}
+        {kept.map((f) => row(f.path, f.name, f.size, () => loadFile(bucket, f), () => onChange(kept.filter((x) => x !== f), added)))}
         {added.map((f, i) => row(`new-${i}-${f.name}`, f.name, f.size, async () => f, () => onChange(kept, added.filter((x) => x !== f))))}
       </ul>}
       <input ref={picker} type="file" multiple hidden aria-label="添付ファイル" onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ''; if (list.length) pick(list) }} />
@@ -71,14 +71,14 @@ function Preview({ bucket, file, onClick }: { bucket: FileBucket; file: SpecFile
 }
 export function FilePanel({ bucket, files }: { bucket: FileBucket; files: SpecFile[] }) {
   const [run, busy] = useAction()
-  const open = (f: SpecFile) => openFile({ name: f.name, load: () => load(bucket, f) })
+  const open = (f: SpecFile) => openFile({ name: f.name, load: () => loadFile(bucket, f), link: `/view?${new URLSearchParams({ bucket, path: f.path, name: f.name })}` })
   return (
     <Panel title="添付ファイル" flush>
       {!files.length ? <Empty>添付ファイルはありません。</Empty> : <ul className="divide-y divide-line">{files.map((f) => (
         <li key={f.path}>{isImage(f) && <Preview bucket={bucket} file={f} onClick={() => open(f)} />}
           <div className="flex items-center pr-2 hover:bg-muted"><button type="button" title="中身を見る" className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pr-2 pl-4 text-left" onClick={() => open(f)}>
             <Eye size={16} className="shrink-0 text-sub" /><span className="min-w-0 flex-1 break-all">{f.name}</span><span className="shrink-0 text-xs text-sub tabular-nums">{fmtSize(f.size)}</span></button>
-            <IconButton icon={Download} label={`${f.name}をダウンロード`} disabled={busy} onClick={() => void run(async () => download(f.name, await load(bucket, f)))} /></div></li>
+            <IconButton icon={Download} label={`${f.name}をダウンロード`} disabled={busy} onClick={() => void run(async () => download(f.name, await loadFile(bucket, f)))} /></div></li>
       ))}</ul>}
     </Panel>
   )

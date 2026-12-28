@@ -3,12 +3,13 @@ import { ArrowLeft, ArrowRight, ExternalLink, Loader2, Maximize2, Minimize2, Mon
 import { createElement, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { fitWidth } from '../lib/fit'
+import { inWindow, PopOut } from './popout'
 import { Button, cx, IconButton, Loading } from './ui'
 
 const FileView = lazy(() => import('./viewer'))
 
 /** 画面の中で見るファイル。中身は開いたときに読み込む。 */
-export interface ViewFile { name: string; load: () => Promise<Blob> }
+export interface ViewFile { name: string; load: () => Promise<Blob>; /** 別の窓で開くときのURL。保存前のファイルにはない */ link?: string }
 type Page = { at: number; url: string; file?: undefined } | { at: number; file: ViewFile }
 let page: Page | null = null
 const listeners = new Set<() => void>()
@@ -48,7 +49,7 @@ const pageUrl = (href: string) => (/\.pdf(\?[^#]*)?$/i.test(href) ? `${href}#nav
 const KEY = 'studio-pane-width'
 const MIN = 320
 const MAIN_MIN = 400
-const RAIL = 64
+const RAIL = inWindow ? 0 : 64
 const fit = (w: number) => Math.max(MIN, Math.min(w, innerWidth - RAIL - MAIN_MIN))
 
 /** 画面の右側に開いているページ。children は左側に残る、いつもの画面。 */
@@ -77,7 +78,9 @@ export function PaneLayout({ children }: { children: (pad: number) => ReactNode 
     const step = { ArrowLeft: 40, ArrowRight: -40 }[e.key]
     if (step) { e.preventDefault(); save(w + step) }
   }
+  const link = p?.file ? p.file.link : p && `/view?${new URLSearchParams({ url: p.url })}`
   const size = <>
+    {link && <PopOut small path={link} tab={Boolean(p?.file) || desk()} onOpen={() => show(null)} />}
     {!narrow && <IconButton icon={big ? Minimize2 : Maximize2} label={big ? '元の大きさに戻す' : '大きく表示'} onClick={() => setBig(!big)} />}
     <IconButton icon={X} label={p?.file ? 'ファイルを閉じる' : 'ページを閉じる'} onClick={() => show(null)} />
   </>
@@ -86,7 +89,7 @@ export function PaneLayout({ children }: { children: (pad: number) => ReactNode 
       {children(p && !narrow ? w : 0)}
       {p && (
         <aside aria-label={p.file ? '開いているファイル' : '開いているページ'} style={big || narrow ? undefined : { width: w }}
-          className={cx('no-print fixed inset-y-0 right-0 z-30 flex flex-col border-l border-line bg-surface', narrow ? 'left-0 z-40!' : big && 'left-16')}>
+          className={cx('no-print fixed inset-y-0 right-0 z-30 flex flex-col border-l border-line bg-surface', narrow ? 'left-0 z-40!' : big && (inWindow ? 'left-0' : 'left-16'))}>
           {!big && !narrow && (
             <div role="separator" aria-orientation="vertical" aria-label="左右の幅を調整" aria-valuemin={MIN} aria-valuemax={fit(9999)} aria-valuenow={w} tabIndex={0} onKeyDown={key}
               onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDrag(true) }} onPointerMove={move}
@@ -110,7 +113,7 @@ interface WebviewTag extends HTMLElement {
   goBack(): void; goForward(): void; reload(): void; canGoBack(): boolean; canGoForward(): boolean; loadURL(url: string): Promise<void>
   setZoomFactor(factor: number): void; executeJavaScript(code: string): Promise<unknown>
 }
-function Viewer({ url, at, children }: { url: string; at: number; children: ReactNode }) {
+export function Viewer({ url, at, children }: { url: string; at: number; children: ReactNode }) {
   const view = useRef<WebviewTag>(null)
   const ready = useRef(false)
   const [first] = useState(pageUrl(url))

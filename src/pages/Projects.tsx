@@ -6,10 +6,10 @@ import { useDirectory } from '../auth'
 import { ActivityList } from '../components/activity'
 import { CalendarView } from '../components/calendar'
 import { LinkText } from '../components/text'
-import { Gantt, isOverdue, TaskBoard, TaskForm, TaskRows } from '../components/tasks'
+import { Gantt, isOverdue, isSoon, TaskBoard, TaskForm, TaskRows } from '../components/tasks'
 import { Avatar, Button, CheckList, cx, Empty, Field, LoadError, Loading, Modal, PageHeader, Panel, Progress, ProjectStatusTag, projectTone, Select, useAction, useFeedback } from '../components/ui'
 import { useEvents, useFields, useImageUrl, useProfiles, useProjects, useProposals, useSpecs, useSurveys, useTasks } from '../lib/data'
-import { addDays, dateOf, fmtDate, fmtDateTime, fmtShort, timeOf, today } from '../lib/date'
+import { dateOf, fmtDate, fmtDateTime, fmtShort, timeOf, today } from '../lib/date'
 import { PROJECT_STATUS } from '../lib/labels'
 import { shrinkImage } from '../lib/files'
 import { AppError, rpc, supabase } from '../lib/supabase'
@@ -174,7 +174,7 @@ export function ProjectHome() {
   const specs = (useSpecs().data ?? []).filter((x) => x.project_id === p.id).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
   const surveys = useSurveys(p.id)
   const byDue = [...tasks].filter((t) => t.status !== 'done').sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'))
-  const soon = byDue.filter((t) => t.due_date && t.due_date <= addDays(today(), 7))
+  const soon = byDue.filter(isSoon).length
   const done = tasks.length - byDue.length
   const base = `/projects/${p.id}`
   const remove = async () => {
@@ -202,15 +202,17 @@ export function ProjectHome() {
               </dl>
             </div>
           </section>
-          <BoardPanel projectId={p.id} />
+          <Panel title={`未完了のタスク（${byDue.length}件）`} action={<Link className="link text-xs" to={`${base}/todo`}>ToDoを見る</Link>} flush>
+            {soon > 0 && <p className="px-4 pt-2.5 text-xs text-sub">赤い枠は、7日以内に期限が来るか、期限を過ぎたタスクです（{soon}件）。</p>}
+            <TaskRows tasks={byDue.slice(0, Math.max(10, soon))} markSoon empty="未完了のタスクはありません。" />
+          </Panel>
+          <Panel title="仕様書" action={<Link className="link text-xs" to={`${base}/specs`}>すべて見る</Link>} flush><SpecTable rows={specs.slice(0, 5)} empty="仕様書はまだありません。" /></Panel>
           <Panel title="アンケート" action={<Link className="link text-xs" to={`${base}/surveys`}>すべて見る</Link>} flush>
             {surveys.isPending ? <Loading /> : surveys.error ? <div className="p-4"><LoadError error={surveys.error} retry={() => void surveys.refetch()} /></div> : <SurveyTable rows={surveys.data.slice(0, 5)} empty="アンケートはまだありません。質問を書いたテキストファイルから作れます。" />}
             <div className="border-t border-line p-3"><SurveyUpload projectId={p.id} /></div>
           </Panel>
-          <Panel title="期限が近いタスク" flush><TaskRows tasks={soon.slice(0, 6)} empty="7日以内に締め切りを迎えるタスクはありません。" /></Panel>
-          <Panel title={`未完了のタスク（${byDue.length}件）`} action={<Link className="link text-xs" to={`${base}/dependencies`}>工程表を見る</Link>} flush><TaskRows tasks={byDue.slice(0, 10)} empty="未完了のタスクはありません。" /></Panel>
-          <Panel title="仕様書" action={<Link className="link text-xs" to={`${base}/specs`}>すべて見る</Link>} flush><SpecTable rows={specs.slice(0, 5)} empty="仕様書はまだありません。" /></Panel>
-          <Panel title="関連企画書" action={<Link className="link text-xs" to={`${base}/proposals`}>すべて見る</Link>} flush><ProposalTable rows={proposals.slice(0, 5)} empty="このプロジェクトの企画書はまだありません。" /></Panel>
+          <BoardPanel projectId={p.id} />
+          <Panel title="企画書" action={<Link className="link text-xs" to={`${base}/proposals`}>すべて見る</Link>} flush><ProposalTable rows={proposals.slice(0, 5)} empty="このプロジェクトの企画書はまだありません。" /></Panel>
         </div>
         <div className="min-w-0 space-y-5">
           <Panel title="全体の進捗">

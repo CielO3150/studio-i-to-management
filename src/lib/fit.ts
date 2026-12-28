@@ -67,12 +67,15 @@ export function fitWidth(view: HTMLElement) {
   let ready = false, turn = 0, zoom = 1
   let settled = 1 // 測り終えて決まった大きさ
   let fixed = false // 縮めても収まらないと分かったページ
+  let renew = false // ページや枠の幅が変わったので、最初から測り直す。予約が取り消されても忘れないように、ここで覚えておく
   let timers: number[] = []
   const size = async () => { const r = await v.executeJavaScript(`(${measure})()`); const [have, need] = Array.isArray(r) ? r.map(Number) : []; return have > 0 && need > 0 ? { have, need } : null }
   const set = (n: number) => { zoom = n; v.setZoomFactor(n) }
   const settle = () => new Promise((ok) => setTimeout(ok, 60))
-  async function run(fresh: boolean) {
+  async function run() {
     if (!ready || !v.clientWidth) return
+    const fresh = renew
+    renew = false
     const mine = ++turn
     const stale = () => mine !== turn || !v.isConnected
     try {
@@ -107,7 +110,7 @@ export function fitWidth(view: HTMLElement) {
       await v.executeJavaScript(`(${center})()`)
     } catch { /* 別のページへ移った直後は測れない。次の読み込みで合わせる */ }
   }
-  const later = (fresh: boolean, ...waits: number[]) => { timers.forEach(clearTimeout); timers = waits.map((ms, i) => window.setTimeout(() => void run(fresh && i === 0), ms)) }
+  const later = (fresh: boolean, ...waits: number[]) => { renew ||= fresh; timers.forEach(clearTimeout); timers = waits.map((ms) => window.setTimeout(() => void run(), ms)) }
   const on: [string, () => void][] = [
     // 拡大の設定はサイトごとに残るため、ページが変わるたびに元へ戻してから測る
     ['dom-ready', () => { ready = true; zoom = 0; later(true, 0, 800) }],

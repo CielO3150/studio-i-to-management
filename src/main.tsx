@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { inWindow } from './components/popout'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router/dom'
@@ -27,6 +28,8 @@ function App() {
 startDisplay()
 // 起動時のアイコンを見せてから、画面に切り替える
 const splash = document.getElementById('splash')!
+// 別の窓では、ロゴを出さずにすぐ中身を見せる
+if (inWindow) splash.remove()
 setTimeout(() => {
   splash.classList.add('out')
   setTimeout(() => splash.remove(), 800)

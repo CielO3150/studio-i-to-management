@@ -110,7 +110,7 @@ export const useSurveys = (project: string) =>
 export const useAnswers = (survey: string) =>
   useQuery({
     queryKey: ['answers', survey],
-    queryFn: () => all<Answer>((a, b) => supabase.from('survey_answers').select('question_id,profile_id,checked,note,updated_at')
+    queryFn: () => all<Answer>((a, b) => supabase.from('survey_answers').select('question_id,profile_id,checked,mark,note,updated_at')
       .eq('survey_id', survey).order('profile_id').order('question_id').range(a, b)),
   })
 export const useNotifications = () =>

@@ -6,6 +6,7 @@ import { useDirectory } from '../auth'
 import { FilePanel, FilePicker, removeFiles, uploadFiles } from '../components/files'
 import { LinkText } from '../components/text'
 import { Button, Empty, Field, LoadError, Loading, Modal, Notice, PageHeader, Panel, ProposalStatusTag, SearchBox, Select, useAction, useFeedback } from '../components/ui'
+import { PopOut } from '../components/popout'
 import { useUnsaved } from '../components/unsaved'
 import { refreshProposal, useProposal, useProposals } from '../lib/data'
 import { dateOf, fmtDate, fmtDateTime } from '../lib/date'
@@ -181,6 +182,7 @@ export function ProposalPage() {
   return (
     <>
       <PageHeader title="企画書" sub={<ProposalStatusTag status={p.status} />}>
+        <PopOut name={p.title} />
         {(dir.me.admin || (mine && p.status !== 'approved')) && <Button variant="danger" icon={Trash2} onClick={() => void remove()}>削除</Button>}
         <Button icon={Copy} busy={busy} onClick={() => void duplicate()}>複製</Button>
         <Button icon={FileDown} onClick={() => void pdf()}>PDF出力</Button>

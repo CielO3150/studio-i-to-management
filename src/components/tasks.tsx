@@ -12,6 +12,8 @@ import type { Task, TaskStatus } from '../lib/types'
 import { Button, CheckList, cx, Empty, Field, LoadError, Loading, Modal, Notice, PriorityTag, SearchBox, Select, Tabs, TaskStatusTag, taskTone, useAction, useFeedback } from './ui'
 
 export const isOverdue = (t: Task) => Boolean(t.due_date && t.status !== 'done' && t.due_date < today())
+/** 7日以内に期限が来るか、期限を過ぎた未完了のタスク */
+export const isSoon = (t: Task) => Boolean(t.due_date && t.status !== 'done' && t.due_date <= addDays(today(), 7))
 export const blockersOf = (t: Task, tasks: Task[]) =>
   t.deps.flatMap((d) => tasks.find((x) => x.id === d.depends_on_id && x.status !== 'done') ?? [])
 
@@ -68,17 +70,18 @@ export function DueDate({ task }: { task: Task }) {
 }
 
 /** ダッシュボードなどで使う短い一覧 */
-export function TaskRows({ tasks, showProject, empty }: { tasks: Task[]; showProject?: boolean; empty: string }) {
+export function TaskRows({ tasks, showProject, markSoon, empty }: { tasks: Task[]; showProject?: boolean; markSoon?: boolean; empty: string }) {
   const { projectName, person, fieldName } = useDirectory()
   if (!tasks.length) return <Empty>{empty}</Empty>
   return (
     <ul className="space-y-1.5 p-2">
       {tasks.map((t) => (
-        <li key={t.id} data-priority={t.priority} className={cx('rounded-md border', taskTone(t))}>
+        <li key={t.id} data-priority={t.priority} data-soon={markSoon && isSoon(t) ? '' : undefined} className={cx('rounded-md border', taskTone(t), markSoon && isSoon(t) && 'border-(--red)! ring-1 ring-(--red)')}>
           <Link to={`/tasks/${t.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 [&:hover_[data-title]]:underline">
             <span className="min-w-0 flex-1 basis-52">
               <span data-title className="block truncate font-medium">{t.title}</span>
               <span className="block truncate text-xs text-sub">
+                {markSoon && isSoon(t) && <span className="sr-only">期限が近い </span>}
                 {[showProject && projectName(t.project_id), fieldName(t.field_id), t.assignees.map((a) => person(a.profile_id)).join('、') || '担当者なし'].filter(Boolean).join(' / ')}
               </span>
             </span>

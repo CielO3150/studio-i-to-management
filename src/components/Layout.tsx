@@ -8,6 +8,7 @@ import { useDirectory, useMe } from '../auth'
 import { useDueCheck, useNotifications, useProjects, useRealtime } from '../lib/data'
 import { supabase } from '../lib/supabase'
 import { PaneLayout } from './pane'
+import { inWindow, WindowBar } from './popout'
 import { UpdateBar } from './update'
 import { Avatar, cx, IconButton } from './ui'
 
@@ -123,6 +124,15 @@ export function Layout() {
       [`/projects/${projectId}/calendar`, Calendar, '予定'], [`/projects/${projectId}/proposals`, FileText, '企画書']]
     : [['/', Home, 'ホーム'], ['/projects', FolderKanban, 'プロジェクト'], ['/tasks', ClipboardList, 'タスク'], ['/calendar', Calendar, 'カレンダー']]
   const tab = 'flex min-w-0 flex-1 flex-col items-center gap-0.5 py-2 text-[11px]'
+  // 添付ファイルと外部のページは、窓いっぱいに表示する
+  if (loc.pathname === '/view') return <Outlet />
+  // 別の窓では、メニューを出さずに中身だけを表示する
+  if (inWindow) return (
+    <PaneLayout>{(pad) => <div style={{ '--pad': `${pad}px` } as CSSProperties} className="min-h-dvh pr-(--pad) print:p-0">
+      <WindowBar />
+      <main id="main" className="@container"><div className="px-3 pt-4 pb-8 print:p-0"><Outlet /></div></main>
+    </div>}</PaneLayout>
+  )
   return (
     <PaneLayout>{(pad) => <div style={{ '--pad': `${pad}px` } as CSSProperties} className="min-h-dvh pr-(--pad) lg:pl-16 print:p-0">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-surface focus:p-2">本文へ移動</a>

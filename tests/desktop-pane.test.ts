@@ -116,6 +116,42 @@ describe('右側に開くページの幅', { timeout: 30_000 }, () => {
   })
 })
 
+it('資料を別の窓で開き、最前面に固定できる', { timeout: 30_000 }, async () => {
+  const survey = (await rpc<{ id: string }>('save_survey', { p_id: null, p_version: null, p_data: { project_id: project, title: `固定 ${n}`, questions: [{ id: 'q1', section: '', text: '見やすいですか。' }] } })).id
+  await page.goto(`app://studio/projects/${project}/surveys/${survey}`)
+  const open = async (name: string) => { const [w] = await Promise.all([app.waitForEvent('window', (x) => x.url().includes('window=1')), page.getByRole('button', { name, exact: true }).click()]); w.setDefaultTimeout(10_000); return w }
+  const top = async (w: Page) => (await app.browserWindow(w)).evaluate((b) => (b as unknown as { isAlwaysOnTop(): boolean }).isAlwaysOnTop())
+  const w = await open('最前面に固定して開く')
+  await w.getByRole('heading', { name: `固定 ${n}` }).waitFor()
+  expect(await w.getByRole('navigation').count()).toBe(0)
+  expect(await top(w)).toBe(true)
+  await w.getByRole('button', { name: 'まる' }).click()
+  await w.getByText('保存済み').waitFor()
+  await w.getByRole('button', { name: '固定を外す' }).click()
+  await w.getByRole('button', { name: '最前面に固定' }).waitFor()
+  expect(await top(w)).toBe(false)
+  if (process.env.SHOT_WINDOW) await w.screenshot({ path: process.env.SHOT_WINDOW })
+  // 同じものをもう一度開くと、窓を増やさずに手前へ出す
+  await page.getByRole('button', { name: '別の窓で開く' }).click()
+  await page.waitForTimeout(500)
+  expect(app.windows().filter((x) => x.url().startsWith('app:'))).toHaveLength(2)
+  await w.close()
+  // URL も別の窓で開ける。アプリの外のアドレスは受け付けない
+  await page.goto(`app://studio/projects/${project}`)
+  await page.getByRole('link', { name: `${base}/wide`, exact: true }).click()
+  const url = await open('別の窓で開く')
+  await url.locator('webview').waitFor()
+  expect(await url.locator('webview').evaluate((e) => [e.clientWidth, e.clientHeight > 500])).toEqual([await url.evaluate(() => innerWidth), true])
+  // 右側に残すと、同じサイトの拡大率を取り合うため、別の窓へ移したら閉じる
+  await page.locator('webview').waitFor({ state: 'detached' })
+  await url.waitForTimeout(2400)
+  const seen = await url.evaluate((c) => (document.querySelector('webview') as Webview).executeJavaScript(c), LOOK) as { left: number; right: number }
+  expect(seen.left).toBeLessThan(0); even(seen)
+  if (process.env.SHOT_WINDOW) { await url.screenshot({ path: `${process.env.SHOT_WINDOW}.url.png` }) }
+  await url.close()
+  await expect(page.evaluate(() => window.studioDesktop!.openWindow('//example.com/', false))).rejects.toThrow()
+})
+
 it('添付ファイルを、ダウンロードせずに画面の中で見られる', { timeout: 60_000 }, async () => {
   await page.goto(`app://studio/projects/${project}/specs/new`)
   const all = files()
