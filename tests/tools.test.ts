@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { files } from './samples'
 
 const URL_ = process.env.E2E_URL ?? 'http://127.0.0.1:4173'
 const PW = 'Correct-Horse-1'
@@ -88,6 +89,13 @@ describe('1.2 で追加した機能', { timeout: 40000 }, () => {
     expect(Math.abs((await width()) - (before - 200))).toBeLessThan(8)
     await owner.getByRole('separator').press('ArrowLeft')
     expect(Math.abs((await width()) - (before - 160))).toBeLessThan(8)
+    // 幅が変わらないサイトのために、PC向けの幅で並べて縮める
+    const frame = () => owner.locator('iframe').evaluate((e: HTMLIFrameElement) => ({ page: e.clientWidth, seen: Math.round(e.getBoundingClientRect().width), box: e.parentElement!.clientWidth }))
+    expect((await frame()).page).toBe((await frame()).box)
+    await button(owner, 'PC向けの幅で表示').click()
+    await expect.poll(async () => Math.abs((await frame()).page - 1280)).toBeLessThan(2)
+    expect(Math.abs((await frame()).seen - (await frame()).box)).toBeLessThan(2)
+    await button(owner, '枠に合わせた幅で表示').click()
     await button(owner, '大きく表示').click()
     expect(await width()).toBeGreaterThan(1300)
     await button(owner, '元の大きさに戻す').click()
@@ -96,6 +104,53 @@ describe('1.2 で追加した機能', { timeout: 40000 }, () => {
     await tab.close()
     await button(owner, 'ページを閉じる').click()
     await pane.waitFor({ state: 'detached' })
+  })
+
+  it('添付ファイルを、ダウンロードせずに画面の中で見られる', async () => {
+    await go(owner, `/projects/${project}/specs/new`)
+    await owner.getByLabel('仕様書の名前').fill(`添付${n}`)
+    await owner.getByLabel('本文').fill('添付の確認')
+    await owner.getByLabel('添付ファイル').setInputFiles(Object.entries(files()).map(([name, buffer]) => ({ name, mimeType: 'application/octet-stream', buffer })))
+    const view = owner.getByRole('complementary', { name: '開いているファイル' })
+    // 保存する前でも中身を確かめられる
+    await button(owner, '名簿.csv').click()
+    await view.getByRole('cell', { name: '名前' }).waitFor()
+    await owner.getByRole('button', { name: '保存', exact: true }).click()
+    await owner.getByRole('heading', { name: `添付${n}` }).waitFor()
+    const show = (name: string) => owner.getByRole('button', { name: new RegExp(`^${name}\\s*\\d`) }).click()
+    await show('資料.pdf')
+    await view.getByRole('img', { name: '2ページ' }).locator('canvas').waitFor()
+    await show('表.xlsx')
+    const cell = (name: string) => view.getByRole('cell', { name, exact: true })
+    for (const text of ['体験版', '素材', '1,234', '2027年1月15日', '25%', '2027/1/15']) await cell(text).waitFor()
+    expect(await cell('体験版').evaluate((e: HTMLTableCellElement) => [e.colSpan, e.rowSpan])).toEqual([3, 2])
+    expect(await view.getByRole('tab').allTextContents()).toEqual(['予算', '担当'])
+    await view.getByRole('tab', { name: '担当' }).click()
+    await cell('佐藤').waitFor()
+    await show('説明.docx')
+    await view.getByText('Wordの本文').waitFor()
+    await button(view as Locator, '拡大').click()
+    await view.getByText('125%').waitFor()
+    await show('効果音.wav')
+    await view.locator('audio').waitFor()
+    await show('古い.doc')
+    await view.getByText('Word（.docx）で保存し直すと見られます').waitFor()
+    expect((await save(owner, () => view.getByRole('button', { name: 'ダウンロード' }).first().click())).name).toBe('古い.doc')
+    await button(owner, 'ファイルを閉じる').click()
+    await view.waitFor({ state: 'detached' })
+    expect((await save(owner, () => button(owner, '名簿.csvをダウンロード').click())).name).toBe('名簿.csv')
+    // スマートフォンでは画面いっぱいに開き、別の画面へ移ると閉じる
+    const phone = await open('owner', true)
+    await go(phone, new URL(owner.url()).pathname)
+    await phone.getByRole('button', { name: /^資料.pdf\s*\d/ }).click()
+    const full = phone.getByRole('complementary', { name: '開いているファイル' })
+    await full.getByRole('img', { name: '1ページ' }).locator('canvas').waitFor()
+    expect((await full.boundingBox())!.width).toBe(390)
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    if (process.env.SHOT) await phone.screenshot({ path: process.env.SHOT })
+    await phone.goBack()
+    await full.waitFor({ state: 'detached' })
+    await phone.context().close()
   })
 
   it('タスクは優先度ごと、プロジェクトは状態ごとに、枠と背景の色が変わる', async () => {
@@ -310,7 +365,7 @@ describe('1.2 で追加した機能', { timeout: 40000 }, () => {
     await owner.getByRole('link', { name: new RegExp(`冬の街${n}`) }).click()
     await owner.getByText('物語を試す').waitFor()
     await owner.getByText('雪の街を歩く。').waitFor()
-    await owner.getByRole('button', { name: new RegExp(`冬の街${n}\\.docx`) }).waitFor()
+    await owner.getByRole('button', { name: new RegExp(`冬の街${n}\\.docxを`) }).waitFor()
     await go(owner, `/projects/${project}/specs`)
     await owner.getByRole('link', { name: new RegExp(`冬の街${n} タブ2`) }).click()
     await owner.getByRole('cell', { name: 'レンガ' }).waitFor()
@@ -324,7 +379,7 @@ describe('1.2 で追加した機能', { timeout: 40000 }, () => {
     await owner.getByRole('link', { name: new RegExp(`冬の街${n}`) }).click()
     await owner.getByText('目的を変えた').waitFor()
     await owner.getByText('第2版').waitFor()
-    expect(await owner.getByRole('button', { name: new RegExp(`冬の街${n}\\.docx`) }).count()).toBe(1)
+    expect(await owner.getByRole('button', { name: new RegExp(`冬の街${n}\\.docxを`) }).count()).toBe(1)
   })
 
   it('担当分野のアイコンを選べ、容量は代表者だけが見られる', async () => {

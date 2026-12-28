@@ -326,7 +326,7 @@ describe('画面からの操作', { timeout: 60_000 }, () => {
     const link = mika.getByRole('link', { name: 'https://example.com/a?b=1' })
     expect(await link.getAttribute('href')).toBe('https://example.com/a?b=1')
     expect(await link.getAttribute('target')).toBe('_blank')
-    const f = await save(mika, () => mika.getByRole('button', { name: /寸法\.txt/ }).click())
+    const f = await save(mika, () => mika.getByRole('button', { name: '寸法.txtをダウンロード' }).click())
     expect([f.name, readFileSync(f.path, 'utf8')]).toEqual(['寸法.txt', '幅90'])
     await go(owner, `/projects/${project}/specs`)
     await owner.getByRole('link', { name: new RegExp(`本棚${n}`) }).click()

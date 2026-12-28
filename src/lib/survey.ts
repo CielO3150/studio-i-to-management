@@ -57,7 +57,7 @@ export function parseSurvey(text: string): { title: string; description: string;
 }
 
 /** テキストファイルを読む。Windows のメモ帳で使われる文字の形式にも対応する。 */
-export async function readText(file: File) {
+export async function readText(file: Blob) {
   const data = await file.arrayBuffer()
   const head = new Uint8Array(data.slice(0, 2))
   if (head[0] === 0xff && head[1] === 0xfe) return new TextDecoder('utf-16le').decode(data)

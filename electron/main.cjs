@@ -10,7 +10,7 @@ const DIST = path.join(__dirname, '..', 'dist')
 const CHECK_EVERY = 4 * 60 * 60 * 1000
 const local = app.isPackaged ? '' : ' http://127.0.0.1:* ws://127.0.0.1:*'
 const CSP = [
-  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'",
+  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'", "media-src 'self' blob:",
   `img-src 'self' data: blob: https://*.supabase.co${local}`,
   `connect-src 'self' https://*.supabase.co wss://*.supabase.co${local}`,
   "frame-src 'none'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
@@ -81,10 +81,10 @@ function createWindow() {
   // 外部のページはアプリの中では開かず、いつものブラウザで開く
   win.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' } })
   win.webContents.on('will-navigate', (event, url) => { if (!isOurs(url)) { event.preventDefault(); openOutside(url) } })
-  // 右側に並べて開くページ。アプリの機能には触れさせず、http と https だけを表示する
+  // 右側に並べて開くページ。アプリの機能には触れさせず、http と https だけを表示する。plugins は PDF を表示するために使う
   win.webContents.on('will-attach-webview', (event, prefs, params) => {
     delete prefs.preload
-    Object.assign(prefs, { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false, allowRunningInsecureContent: false })
+    Object.assign(prefs, { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false, allowRunningInsecureContent: false, plugins: true })
     if (!isWeb(params.src) || params.partition !== PAGES) event.preventDefault()
   })
   win.webContents.on('did-attach-webview', (_event, page) => {

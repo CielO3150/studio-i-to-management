@@ -104,7 +104,7 @@ function Editor({ projectId, doc }: { projectId: string; doc?: SpecDetail }) {
         <Field label="本文" hint="行の先頭に「# 」を付けると見出し、「- 」を付けると箇条書き、「| 階層 | 内容 |」のように区切ると表になります">
           <textarea className="input field-sizing-content min-h-96 leading-7!" maxLength={200000} value={body} onChange={(e) => { setBody(e.target.value); setDirty(true) }} />
         </Field>
-        <FilePicker kept={kept} added={added} onChange={(k, a) => { setKept(k); setAdded(a); setDirty(true) }} />
+        <FilePicker bucket="spec-files" kept={kept} added={added} onChange={(k, a) => { setKept(k); setAdded(a); setDirty(true) }} />
       </div>
     </form>
   )

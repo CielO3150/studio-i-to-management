@@ -1,9 +1,15 @@
-// URL を押したときに、画面の右側へページを並べて開く。
-import { ArrowLeft, ArrowRight, ExternalLink, Loader2, Maximize2, Minimize2, RotateCw, X } from 'lucide-react'
-import { createElement, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from 'react'
-import { Button, cx, IconButton } from './ui'
+// URL や添付ファイルを押したときに、画面の右側へ並べて開く。
+import { ArrowLeft, ArrowRight, ExternalLink, Loader2, Maximize2, Minimize2, Monitor, RotateCw, X } from 'lucide-react'
+import { createElement, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { useLocation } from 'react-router'
+import { fitWidth } from '../lib/fit'
+import { Button, cx, IconButton, Loading } from './ui'
 
-type Page = { url: string; at: number }
+const FileView = lazy(() => import('./viewer'))
+
+/** 画面の中で見るファイル。中身は開いたときに読み込む。 */
+export interface ViewFile { name: string; load: () => Promise<Blob> }
+type Page = { at: number; url: string; file?: undefined } | { at: number; file: ViewFile }
 let page: Page | null = null
 const listeners = new Set<() => void>()
 const show = (p: Page | null) => { page = p; listeners.forEach((f) => f()) }
@@ -18,6 +24,7 @@ export function openPage(url: string, from?: Element) {
   show({ url, at: Date.now() })
   return true
 }
+export const openFile = (file: ViewFile) => show({ file, at: Date.now() })
 const openBrowser = (url: string) => void window.open(url, '_blank', 'noopener,noreferrer')
 
 /** Web版では埋め込み用のページがあるサービスだけ、そちらを表示する */
@@ -31,6 +38,12 @@ export function embedUrl(href: string) {
   if (host === 'figma.com' && /^\/(file|design|proto|board)\//.test(u.pathname)) return `https://www.figma.com/embed?embed_host=share&url=${encodeURIComponent(href)}`
   return href
 }
+
+/** Googleドキュメントは紙の幅が決まっているため、それより狭い場所では縮めて全体を見せる */
+const paperWidth = (href: string) => (/^https:\/\/docs\.google\.com\/document\//.test(href) ? 880 : 0)
+const PC_WIDTH = 1280
+/** PDFは、一覧の欄を閉じて、幅に合わせて開く */
+const pageUrl = (href: string) => (/\.pdf(\?[^#]*)?$/i.test(href) ? `${href}#navpanes=0&view=FitH` : href)
 
 const KEY = 'studio-pane-width'
 const MIN = 320
@@ -53,6 +66,10 @@ export function PaneLayout({ children }: { children: (pad: number) => ReactNode 
   // ログアウトしたら閉じる
   useEffect(() => () => show(null), [])
   const narrow = innerWidth < WIDE
+  // スマートフォンでは画面全体に重ねるため、別の画面へ移ったら閉じる
+  const { pathname } = useLocation()
+  const [at, setAt] = useState(pathname)
+  useEffect(() => { if (at !== pathname) { setAt(pathname); if (innerWidth < WIDE) show(null) } }, [at, pathname])
   const w = fit(width)
   const save = (v: number) => { const n = fit(v); setWidth(n); localStorage.setItem(KEY, String(n)) }
   const move = (e: PointerEvent) => { if (drag) save(innerWidth - e.clientX) }
@@ -60,11 +77,15 @@ export function PaneLayout({ children }: { children: (pad: number) => ReactNode 
     const step = { ArrowLeft: 40, ArrowRight: -40 }[e.key]
     if (step) { e.preventDefault(); save(w + step) }
   }
+  const size = <>
+    {!narrow && <IconButton icon={big ? Minimize2 : Maximize2} label={big ? '元の大きさに戻す' : '大きく表示'} onClick={() => setBig(!big)} />}
+    <IconButton icon={X} label={p?.file ? 'ファイルを閉じる' : 'ページを閉じる'} onClick={() => show(null)} />
+  </>
   return (
     <>
       {children(p && !narrow ? w : 0)}
       {p && (
-        <aside aria-label="開いているページ" style={big || narrow ? undefined : { width: w }}
+        <aside aria-label={p.file ? '開いているファイル' : '開いているページ'} style={big || narrow ? undefined : { width: w }}
           className={cx('no-print fixed inset-y-0 right-0 z-30 flex flex-col border-l border-line bg-surface', narrow ? 'left-0 z-40!' : big && 'left-16')}>
           {!big && !narrow && (
             <div role="separator" aria-orientation="vertical" aria-label="左右の幅を調整" aria-valuemin={MIN} aria-valuemax={fit(9999)} aria-valuenow={w} tabIndex={0} onKeyDown={key}
@@ -74,7 +95,9 @@ export function PaneLayout({ children }: { children: (pad: number) => ReactNode 
               <span className={cx('h-12 w-1.5 rounded-full border border-line bg-surface group-hover:bg-accent-line', drag && 'bg-accent-ink!')} />
             </div>
           )}
-          <Viewer key={desk() ? 'desk' : p.at} page={p} big={big} narrow={narrow} setBig={setBig} />
+          {p.file
+            ? <Suspense fallback={<Loading />}><FileView key={p.at} file={p.file}>{size}</FileView></Suspense>
+            : <Viewer key={desk() ? 'desk' : p.at} url={p.url} at={p.at}>{size}</Viewer>}
           {/* ドラッグ中に、ページ側へカーソルの動きを取られないようにする */}
           {drag && <div className="absolute inset-0" />}
         </aside>
@@ -85,15 +108,17 @@ export function PaneLayout({ children }: { children: (pad: number) => ReactNode 
 
 interface WebviewTag extends HTMLElement {
   goBack(): void; goForward(): void; reload(): void; canGoBack(): boolean; canGoForward(): boolean; loadURL(url: string): Promise<void>
+  setZoomFactor(factor: number): void; executeJavaScript(code: string): Promise<unknown>
 }
-function Viewer({ page: p, big, narrow, setBig }: { page: Page; big: boolean; narrow: boolean; setBig: (v: boolean) => void }) {
+function Viewer({ url, at, children }: { url: string; at: number; children: ReactNode }) {
   const view = useRef<WebviewTag>(null)
   const ready = useRef(false)
-  const [first] = useState(p.url)
-  const [now, setNow] = useState({ url: p.url, title: '', back: false, forward: false })
+  const [first] = useState(pageUrl(url))
+  const [now, setNow] = useState({ url, title: '', back: false, forward: false })
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const [turn, setTurn] = useState(0)
+  const [pc, setPc] = useState(false)
 
   useEffect(() => {
     const v = view.current
@@ -110,13 +135,14 @@ function Viewer({ page: p, big, narrow, setBig }: { page: Page; big: boolean; na
       ['did-fail-load', (e) => { const x = e as Event & { errorCode: number; isMainFrame: boolean }; if (x.isMainFrame && x.errorCode !== -3) setFailed(true) }],
     ]
     on.forEach(([k, f]) => v.addEventListener(k, f))
-    return () => on.forEach(([k, f]) => v.removeEventListener(k, f))
+    const stop = fitWidth(v)
+    return () => { stop(); on.forEach(([k, f]) => v.removeEventListener(k, f)) }
   }, [])
   // 開いたまま別の URL を押したとき
   useEffect(() => {
     if (!desk() || !ready.current) return
-    void view.current?.loadURL(p.url).catch(() => {})
-  }, [p])
+    void view.current?.loadURL(pageUrl(url)).catch(() => {})
+  }, [url, at])
 
   const host = URL.canParse(now.url) ? new URL(now.url).hostname : now.url
   return (
@@ -132,15 +158,15 @@ function Viewer({ page: p, big, narrow, setBig }: { page: Page; big: boolean; na
           {now.title && <div className="truncate text-xs text-sub">{host}</div>}
         </div>
         {loading && <Loader2 size={16} className="mr-1 shrink-0 animate-spin text-sub" aria-label="読み込み中" />}
+        {!desk() && <IconButton icon={Monitor} label={pc ? '枠に合わせた幅で表示' : 'PC向けの幅で表示'} aria-pressed={pc} onClick={() => setPc(!pc)} />}
         <IconButton icon={ExternalLink} label="ブラウザで開く" onClick={() => openBrowser(now.url)} />
-        {!narrow && <IconButton icon={big ? Minimize2 : Maximize2} label={big ? '元の大きさに戻す' : '大きく表示'} onClick={() => setBig(!big)} />}
-        <IconButton icon={X} label="ページを閉じる" onClick={() => show(null)} />
+        {children}
       </div>
       <div className="relative min-h-0 flex-1 bg-[#fff]">
         {desk()
           ? createElement('webview', { ref: view, src: first, partition: 'persist:pages', allowpopups: 'true', style: { position: 'absolute', inset: 0, display: 'flex', width: '100%', height: '100%' } })
-          : <iframe key={turn} title="開いているページ" src={embedUrl(p.url)} onLoad={() => setLoading(false)} className="absolute inset-0 size-full border-0" referrerPolicy="strict-origin" allowFullScreen
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" />}
+          : <Scaled min={pc ? PC_WIDTH : paperWidth(url)}>{(style) => <iframe key={turn} title="開いているページ" src={embedUrl(url)} onLoad={() => setLoading(false)} style={style} className="absolute top-0 left-0 border-0" referrerPolicy="strict-origin" allowFullScreen
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" />}</Scaled>}
         {failed && (
           <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-surface p-6 text-center">
             <p>ページを読み込めませんでした。</p>
@@ -148,7 +174,20 @@ function Viewer({ page: p, big, narrow, setBig }: { page: Page; big: boolean; na
           </div>
         )}
       </div>
-      {!desk() && <p className="flex shrink-0 flex-wrap items-center gap-x-3 border-t border-line px-3 py-1.5 text-xs text-sub">ほかのサイトへの表示を許可していないページは、ここに出ません。<button type="button" className="link underline" onClick={() => openBrowser(p.url)}>ブラウザで開く</button></p>}
+      {!desk() && <p className="flex shrink-0 flex-wrap items-center gap-x-3 border-t border-line px-3 py-1.5 text-xs text-sub">ほかのサイトへの表示を許可していないページは、ここに出ません。<button type="button" className="link underline" onClick={() => openBrowser(url)}>ブラウザで開く</button></p>}
     </>
   )
+}
+
+/** 中身を min より狭くせず、入り切らない分は縮めて全体を見せる */
+function Scaled({ min, children }: { min: number; children: (style: CSSProperties) => ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const o = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
+    o.observe(box.current!)
+    return () => o.disconnect()
+  }, [])
+  const scale = width && width < min ? width / min : 1
+  return <div ref={box} className="absolute inset-0 overflow-hidden">{children({ width: `${100 / scale}%`, height: `${100 / scale}%`, transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: '0 0' })}</div>
 }

@@ -134,7 +134,7 @@ function Editor({ doc }: { doc?: ProposalDetail }) {
             <textarea className={`input field-sizing-content ${s.key === 'details' ? 'min-h-48' : 'min-h-24'}`} value={content[s.key] ?? ''} onChange={(e) => touch(setContent)({ ...content, [s.key]: e.target.value })} />
           </Field>
         ))}
-        <FilePicker kept={kept} added={added} onChange={(k, a) => { setKept(k); setAdded(a); setDirty(true) }} />
+        <FilePicker bucket="proposal-files" kept={kept} added={added} onChange={(k, a) => { setKept(k); setAdded(a); setDirty(true) }} />
       </div>
     </form>
   )

@@ -16,7 +16,7 @@
 | 日々の使い方と運用 | [docs/06-manual.md](docs/06-manual.md) |
 | テスト項目と結果 | [docs/07-tests.md](docs/07-tests.md) |
 | Windows版の配布と更新 | [docs/08-windows.md](docs/08-windows.md) |
-| 1.2.1 への更新 | [docs/09-update-1.2.1.md](docs/09-update-1.2.1.md) |
+| 1.2.2 への更新 | [docs/09-update-1.2.2.md](docs/09-update-1.2.2.md) |
 
 ## 構成
 
